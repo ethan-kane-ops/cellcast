@@ -40,6 +40,13 @@ var (
 	// an invalid configuration because the fix is different, and because the
 	// TrustConfig controller can detect it before a deploy needs it.
 	ErrCredentialMissing = errors.New("trust configuration credential is missing")
+
+	// ErrServiceAccountNotPermitted means the governing policy names a service
+	// account the cell's trust configuration does not list. The placement
+	// engine refuses such a cell before it is chosen; this is the same check
+	// at the point of minting, for a TrustConfig edited in between, and it is
+	// the one that decides (docs/architecture.md ADR-016).
+	ErrServiceAccountNotPermitted = errors.New("the policy's service account is not one this cell permits")
 )
 
 // Credential is a minted, short-lived credential for one cell.
@@ -95,6 +102,9 @@ type MintRequest struct {
 	Trust *cellcastv1beta1.TrustConfig
 	// TTL is the already-resolved, already-bounded lifetime.
 	TTL time.Duration
+	// MintAs is the service account the governing policy names, nil when it
+	// names none. The provider checks it against Trust before minting.
+	MintAs *cellcastv1beta1.ServiceAccountReference
 }
 
 // Provider mints credentials through one mechanism.
@@ -155,6 +165,7 @@ func (b *Broker) Mint(
 	ctx context.Context,
 	cluster *cellcastv1beta1.Cluster,
 	ttlPolicy *cellcastv1beta1.TokenTTLPolicy,
+	mintAs *cellcastv1beta1.ServiceAccountReference,
 	requested time.Duration,
 	subject string,
 ) (*Credential, Resolution, error) {
@@ -175,7 +186,7 @@ func (b *Broker) Mint(
 		return nil, res, fmt.Errorf("resolving credential lifetime for cell %s: %w", cluster.Name, err)
 	}
 
-	cred, err := provider.Mint(ctx, MintRequest{Cluster: cluster, Trust: trust, TTL: res.Granted})
+	cred, err := provider.Mint(ctx, MintRequest{Cluster: cluster, Trust: trust, TTL: res.Granted, MintAs: mintAs})
 	if err != nil {
 		return nil, res, fmt.Errorf("minting for cell %s: %w", cluster.Name, err)
 	}

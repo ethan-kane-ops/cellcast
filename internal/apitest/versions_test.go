@@ -241,10 +241,22 @@ func TestAnObjectWrittenAtV1beta1LosesNothingAtV1alpha1(t *testing.T) {
 
 	for _, obj := range fleetAt(t, "v1beta1") {
 		kind := obj.GetKind()
-		// The newest field, set to its non-default value.
-		if kind == "PlacementPolicy" {
+		// The newest fields, set to non-default values.
+		switch kind {
+		case "PlacementPolicy":
 			if err := unstructured.SetNestedField(obj.Object, "None", "spec", "stickiness", "mode"); err != nil {
 				t.Fatalf("setting stickiness: %v", err)
+			}
+			if err := unstructured.SetNestedMap(obj.Object, map[string]any{
+				"serviceAccount": map[string]any{"namespace": "apps", "name": "reader"},
+			}, "spec", "mintAs"); err != nil {
+				t.Fatalf("setting mintAs: %v", err)
+			}
+		case "TrustConfig":
+			if err := unstructured.SetNestedSlice(obj.Object, []any{
+				map[string]any{"namespace": "apps", "name": "reader"},
+			}, "spec", "kubernetes", "allowedServiceAccounts"); err != nil {
+				t.Fatalf("setting allowedServiceAccounts: %v", err)
 			}
 		}
 		if _, err := dyn.Resource(resourceAt("v1beta1", kind)).Namespace(ns).Create(ctx, obj, metav1.CreateOptions{}); err != nil {

@@ -87,7 +87,7 @@ size cellcast's per-spoke RBAC as tightly as their deploys allow, and should not
 | Policy ceiling on TTL that no request can raise | Implemented |
 | Hub-wide `--token-max-ttl` no policy can exceed | Implemented |
 | Credential lifetime checked against the ceiling on the way back, not only on the way out | Implemented |
-| Per-cell RBAC scoping documented and minimal by default | Partial: the boundary is the service account named in the `TrustConfig`. What that account may do in the spoke is the operator's to set |
+| Per-cell RBAC scoping documented and minimal by default | Partial: the boundary is the set of service accounts the `TrustConfig` names, its default and its `allowedServiceAccounts`. What those accounts may do in the spoke is the operator's to set |
 | Audit record for every mint, so a compromise is reconstructable | Implemented: one record per mint carrying the caller, the cell, the scope and a digest of the token, and one per refusal (docs/audit.md) |
 | Distroless non-root image, read-only root filesystem, no shell | Implemented: `gcr.io/distroless/static-debian12:nonroot`, uid 65532, and both charts set the pod and container security contexts |
 | Signed images and SBOM so the running binary is the reviewed one | Implemented in the release pipeline: cosign keyless signatures, an SPDX SBOM and SLSA provenance on every image |
@@ -176,6 +176,7 @@ asking. It says nothing about what they may ask for.
 | Scoring strategy chosen by policy, not by the caller | Implemented |
 | e2e test asserting a dev token cannot reach a prod-labelled cell | Implemented: `just verify-e2e`, where the least-loaded cell in the fixture is one the caller may not reach |
 | `--explain` renders the filter step separately so a rejection is legible | Implemented |
+| A policy chooses the identity it mints as only from the accounts the cell lists | Implemented: a policy naming an unlisted account is refused at placement with `ServiceAccountNotPermitted`, and the broker checks the list again before contacting the spoke. Two policies sharing a cell can hold different RBAC there without either being able to name the other's account unless the cell lists it ([ADR-016](architecture.md#adr-016-a-policy-chooses-the-identity-it-mints-as-from-a-list-the-cell-owns)) |
 | Stickiness chooses only among cells that passed the filter | Implemented: a remembered cell is preferred in place of the score, over the same survivors, so memory steers between permitted, eligible cells and never past the filter. A caller naming a workload remembered in another permitted cell reaches nothing its policy does not already permit ([ADR-012](architecture.md#adr-012-a-workload-stays-where-it-was-placed-and-the-record-lives-in-the-api-server)) |
 
 **The subtle failure.** Scoring before filtering produces a working system that passes its happy-path
@@ -360,8 +361,38 @@ stores is the credential it hands out. It necessarily holds some way to reach ea
 any multi-cluster control plane does.
 
 **What an attacker gets.** Whatever that identity can do in the spoke. Because that identity's job
-is to mint tokens for a named service account, an attacker who takes it can mint those tokens, which
+is to mint tokens for named service accounts, an attacker who takes it can mint those tokens, which
 is the same win as T-01 by a different route rather than a new one.
+
+**Several accounts per cell, and what that widens.** Since ADR-016 a `TrustConfig` names a default
+account and may list more in `allowedServiceAccounts`, and a policy selects among them. The hub's
+spoke identity therefore needs `create` on `serviceaccounts/token` for every listed account, not
+only the default. Two consequences follow. A stolen spoke credential, or a compromised hub, can mint
+the most privileged listed account in that cell rather than only the default, so the cell's
+exposure is the union of the listed accounts' RBAC. And the allow-list is enforced by the hub, not
+by the spoke: if the spoke grants the hub's identity more than the listed names, the hub still
+refuses to mint the rest, but anyone holding that identity directly does not. The spoke RBAC is the
+outer bound and the allow-list is the inner one, so the two should name the same accounts.
+
+The grant that keeps them equal names each account with `resourceNames`, in the account's own
+namespace:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: cellcast-minter
+  namespace: apps
+rules:
+  - apiGroups: [""]
+    resources: ["serviceaccounts/token"]
+    verbs: ["create"]
+    resourceNames: ["deployer", "migrator"]
+```
+
+A listed account in another namespace needs a Role there too. A `ClusterRole` with no
+`resourceNames` lets the identity mint for every account in the cell, including ones with
+`cluster-admin`, and makes the allow-list the only control.
 
 **Mitigations.**
 
@@ -372,7 +403,8 @@ is the same win as T-01 by a different route rather than a new one.
 | The hub never holds a resident map of spoke credentials, and needs no `watch` on Secrets | Implemented |
 | Client construction is per mint with no pooling, so nothing retains the material | Implemented |
 | A parse failure on a kubeconfig never puts its contents in an error or a log | Implemented |
-| The spoke identity is scoped to `create` on `serviceaccounts/token` for named accounts | Operator-configured: cellcast's charts install the hub and the agent, not the RBAC the hub holds in another cluster |
+| The spoke identity is scoped to `create` on `serviceaccounts/token` for named accounts | Operator-configured: cellcast's charts install the hub and the agent, not the RBAC the hub holds in another cluster. The names should be exactly the `TrustConfig`'s default and `allowedServiceAccounts` |
+| The hub mints only for accounts the `TrustConfig` lists, whatever the spoke RBAC permits | Implemented: checked before the spoke is contacted (ADR-016) |
 
 **Residual risk.** A `secretRef` configuration is a stored credential, and calling it anything else
 would be dishonest. It is bounded by the RBAC the operator grants it in the spoke, and the intended

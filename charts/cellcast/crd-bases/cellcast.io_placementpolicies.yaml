@@ -72,6 +72,38 @@ spec:
                   cell. Off by default: dark cells exist so that QA can smoke-test without
                   production traffic, and a pipeline reaching one by accident defeats that.
                 type: boolean
+              mintAs:
+                description: |-
+                  MintAs names the identity credentials are minted as under this policy.
+
+                  Unset, a credential acts as the service account the chosen cell's
+                  TrustConfig names. Set, the chosen cell's TrustConfig must list the
+                  account in spec.kubernetes.allowedServiceAccounts, and a cell that does
+                  not is refused at placement rather than minted for as its default.
+                properties:
+                  serviceAccount:
+                    description: |-
+                      ServiceAccount is the Kubernetes service account to mint a token for.
+                      It must appear in the allowedServiceAccounts of every cell the policy
+                      should place on.
+                    properties:
+                      name:
+                        description: Name of the service account.
+                        maxLength: 253
+                        minLength: 1
+                        type: string
+                      namespace:
+                        description: Namespace holding the service account.
+                        maxLength: 63
+                        minLength: 1
+                        type: string
+                    required:
+                    - name
+                    - namespace
+                    type: object
+                required:
+                - serviceAccount
+                type: object
               permittedCells:
                 description: |-
                   PermittedCells selects the Cluster resources matching callers may reach.
@@ -348,6 +380,38 @@ spec:
                   cell. Off by default: dark cells exist so that QA can smoke-test without
                   production traffic, and a pipeline reaching one by accident defeats that.
                 type: boolean
+              mintAs:
+                description: |-
+                  MintAs names the identity credentials are minted as under this policy.
+
+                  Unset, a credential acts as the service account the chosen cell's
+                  TrustConfig names. Set, the chosen cell's TrustConfig must list the
+                  account in spec.kubernetes.allowedServiceAccounts, and a cell that does
+                  not is refused at placement rather than minted for as its default.
+                properties:
+                  serviceAccount:
+                    description: |-
+                      ServiceAccount is the Kubernetes service account to mint a token for.
+                      It must appear in the allowedServiceAccounts of every cell the policy
+                      should place on.
+                    properties:
+                      name:
+                        description: Name of the service account.
+                        maxLength: 253
+                        minLength: 1
+                        type: string
+                      namespace:
+                        description: Namespace holding the service account.
+                        maxLength: 63
+                        minLength: 1
+                        type: string
+                    required:
+                    - name
+                    - namespace
+                    type: object
+                required:
+                - serviceAccount
+                type: object
               permittedCells:
                 description: |-
                   PermittedCells selects the Cluster resources matching callers may reach.

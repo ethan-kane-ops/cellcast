@@ -40,6 +40,18 @@ const (
 	PolicyReasonIssuersTrusted      = "IssuersTrusted"
 	PolicyReasonIssuerNotTrusted    = "IssuerNotTrusted"
 	PolicyReasonNoIssuersConfigured = "NoIssuersConfigured"
+
+	// PolicyConditionServiceAccountPermitted reports whether every cell the
+	// policy matches lists the service account its spec.mintAs names.
+	//
+	// Present only on a policy that names one, so a policy without mintAs
+	// reports exactly what it did before the field existed. False names each
+	// cell placement will refuse and why; Unknown means no cell matched, which
+	// Ready already reports.
+	PolicyConditionServiceAccountPermitted = "ServiceAccountPermitted"
+
+	PolicyReasonServiceAccountListed    = "ServiceAccountListed"
+	PolicyReasonServiceAccountNotListed = "ServiceAccountNotListed"
 )
 
 // PlacementPolicyReconciler reports how many cells each policy permits.
@@ -77,6 +89,7 @@ func (r *PlacementPolicyReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 	}
 
 	status, reason, message := metav1.ConditionFalse, PolicyReasonNoCellsMatched, ""
+	var matched []cellcastv1beta1.Cluster
 
 	selector, err := metav1.LabelSelectorAsSelector(&policy.Spec.PermittedCells)
 	if err != nil {
@@ -90,6 +103,7 @@ func (r *PlacementPolicyReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 		); err != nil {
 			return ctrl.Result{}, fmt.Errorf("listing clusters for policy %s: %w", policy.Name, err)
 		}
+		matched = clusters.Items
 
 		switch n := len(clusters.Items); n {
 		case 0:
@@ -118,6 +132,22 @@ func (r *PlacementPolicyReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 		Message:            issuerMessage,
 		ObservedGeneration: policy.Generation,
 	})
+
+	if want := policy.Spec.MintAsServiceAccount(); want == nil {
+		meta.RemoveStatusCondition(&policy.Status.Conditions, PolicyConditionServiceAccountPermitted)
+	} else {
+		saStatus, saReason, saMessage, err := r.serviceAccountCondition(ctx, req.Namespace, *want, matched)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		meta.SetStatusCondition(&policy.Status.Conditions, metav1.Condition{
+			Type:               PolicyConditionServiceAccountPermitted,
+			Status:             saStatus,
+			Reason:             saReason,
+			Message:            saMessage,
+			ObservedGeneration: policy.Generation,
+		})
+	}
 
 	if policyStatusEqual(before, &policy.Status) {
 		return ctrl.Result{}, nil
@@ -162,6 +192,58 @@ func (r *PlacementPolicyReconciler) issuerCondition(subjects []cellcastv1beta1.S
 		strings.Join(quoteAll(untrusted), ", "), strings.Join(quoteAll(r.TrustedIssuers), ", "))
 }
 
+// serviceAccountCondition reports which matched cells cannot mint as want.
+//
+// The same ServiceAccountFor check the placement engine applies, so the
+// condition names exactly the cells placement refuses at its serviceaccount
+// stage. Reporting, not enforcement: placement never reads it.
+func (r *PlacementPolicyReconciler) serviceAccountCondition(
+	ctx context.Context,
+	namespace string,
+	want cellcastv1beta1.ServiceAccountReference,
+	matched []cellcastv1beta1.Cluster,
+) (metav1.ConditionStatus, string, string, error) {
+	account := want.Namespace + "/" + want.Name
+	if len(matched) == 0 {
+		return metav1.ConditionUnknown, PolicyReasonNoCellsMatched,
+			fmt.Sprintf("no cell matched, so none is known to list %s", account), nil
+	}
+
+	var trusts cellcastv1beta1.TrustConfigList
+	if err := r.Client.List(ctx, &trusts, client.InNamespace(namespace)); err != nil {
+		return "", "", "", fmt.Errorf("listing trust configurations: %w", err)
+	}
+	byName := make(map[string]*cellcastv1beta1.TrustConfig, len(trusts.Items))
+	for i := range trusts.Items {
+		byName[trusts.Items[i].Name] = &trusts.Items[i]
+	}
+
+	var refused []string
+	for i := range matched {
+		cl := &matched[i]
+		name := cl.Spec.TrustConfigRef.Name
+		trust, ok := byName[name]
+		switch {
+		case !ok:
+			refused = append(refused, fmt.Sprintf("%s (TrustConfig %q not found)", cl.Name, name))
+		case trust.Spec.Kubernetes == nil:
+			refused = append(refused, fmt.Sprintf("%s (TrustConfig %q mints no service accounts)", cl.Name, name))
+		default:
+			if _, ok := trust.Spec.Kubernetes.ServiceAccountFor(&want); !ok {
+				refused = append(refused, fmt.Sprintf("%s (TrustConfig %q does not list it)", cl.Name, name))
+			}
+		}
+	}
+
+	if len(refused) == 0 {
+		return metav1.ConditionTrue, PolicyReasonServiceAccountListed,
+			fmt.Sprintf("every matched cell's TrustConfig lists %s", account), nil
+	}
+	return metav1.ConditionFalse, PolicyReasonServiceAccountNotListed, fmt.Sprintf(
+		"placement refuses %d of %d matched cell(s) because they cannot mint as %s: %s",
+		len(refused), len(matched), account, strings.Join(refused, ", ")), nil
+}
+
 // quoteAll quotes each string so a trailing slash or an empty issuer is visible
 // in the message. Both are the kind of difference a reader's eye skips over,
 // and both make a policy match nothing.
@@ -191,11 +273,14 @@ func policyStatusEqual(a, b *cellcastv1beta1.PlacementPolicyStatus) bool {
 //
 // It watches Clusters as well as policies: registering, relabelling or deleting
 // a cell changes what every policy matches, and a count that only updates when
-// the policy itself is edited would be wrong most of the time.
+// the policy itself is edited would be wrong most of the time. TrustConfigs for
+// the same reason: editing an allow-list changes which cells a policy naming a
+// service account can be placed on.
 func (r *PlacementPolicyReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&cellcastv1beta1.PlacementPolicy{}).
 		Watches(&cellcastv1beta1.Cluster{}, handler.EnqueueRequestsFromMapFunc(r.policiesInNamespace)).
+		Watches(&cellcastv1beta1.TrustConfig{}, handler.EnqueueRequestsFromMapFunc(r.policiesInNamespace)).
 		Named("placementpolicy").
 		Complete(r)
 }

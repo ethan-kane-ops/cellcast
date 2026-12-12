@@ -22,12 +22,20 @@ spec:
       name: prod-euw1-kubeconfig
       key: kubeconfig
   kubernetes:
-    # The whole of what cellcast can mint for this cell. A caller placed here
-    # receives a token for this service account in this namespace, bounded by
+    # With allowedServiceAccounts below, the whole of what cellcast can mint for
+    # this cell. A caller placed here receives a token for this service account
+    # in this namespace, unless its policy selects a listed one, bounded by
     # whatever RBAC that account already has in that cluster. Nothing broader is
     # reachable through cellcast, whatever a policy says.
     serviceAccountName: deployer
     namespace: apps
+    # Further accounts a policy may select with mintAs. Only checkout-migrations
+    # does, so schema migrations run with RBAC the ordinary deploy never holds.
+    # The hub's kubeconfig for this cell needs create on serviceaccounts/token
+    # for deployer and migrator, and nothing else.
+    allowedServiceAccounts:
+      - namespace: apps
+        name: migrator
     # audiences is deliberately unset. Empty means the cell's own API server
     # audience, which is what makes the token usable as a kubeconfig
     # credential. Any other value mints a token that cell will refuse.

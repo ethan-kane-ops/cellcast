@@ -45,6 +45,14 @@ type SubjectSelector struct {
 	Claims map[string]string `json:"claims,omitempty"`
 }
 
+// MintIdentity is the identity a policy's credentials act as in a cell.
+type MintIdentity struct {
+	// ServiceAccount is the Kubernetes service account to mint a token for.
+	// It must appear in the allowedServiceAccounts of every cell the policy
+	// should place on.
+	ServiceAccount ServiceAccountReference `json:"serviceAccount"`
+}
+
 // TokenTTLPolicy bounds the lifetime of credentials minted under this policy.
 //
 // A caller may request a shorter TTL than Default. A caller may never request
@@ -86,6 +94,15 @@ type PlacementPolicySpec struct {
 	// policy.
 	// +optional
 	TokenTTL *TokenTTLPolicy `json:"tokenTTL,omitempty"`
+
+	// MintAs names the identity credentials are minted as under this policy.
+	//
+	// Unset, a credential acts as the service account the chosen cell's
+	// TrustConfig names. Set, the chosen cell's TrustConfig must list the
+	// account in spec.kubernetes.allowedServiceAccounts, and a cell that does
+	// not is refused at placement rather than minted for as its default.
+	// +optional
+	MintAs *MintIdentity `json:"mintAs,omitempty"`
 
 	// AllowDarkTargeting permits matching callers to explicitly request a DARK
 	// cell. Off by default: dark cells exist so that QA can smoke-test without

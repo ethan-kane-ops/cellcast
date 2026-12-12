@@ -12,6 +12,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -111,7 +112,7 @@ func TestMint(t *testing.T) {
 	provider := &stubProvider{minTTL: KubernetesMinTTL}
 	b, _ := newBroker(t, provider, cluster, testTrust("cell-trust"))
 
-	cred, res, err := b.Mint(t.Context(), cluster, nil, 0, "repo:acme/app")
+	cred, res, err := b.Mint(t.Context(), cluster, nil, nil, 0, "repo:acme/app")
 	if err != nil {
 		t.Fatalf("Mint() = %v, want nil", err)
 	}
@@ -165,7 +166,7 @@ func TestMintRefusals(t *testing.T) {
 			objs := append([]client.Object{cluster}, tt.objs...)
 			b, _ := newBroker(t, &stubProvider{minTTL: KubernetesMinTTL}, objs...)
 
-			_, _, err := b.Mint(t.Context(), cluster, nil, 0, "repo:acme/app")
+			_, _, err := b.Mint(t.Context(), cluster, nil, nil, 0, "repo:acme/app")
 			if !errors.Is(err, tt.want) {
 				t.Fatalf("Mint() = %v, want %v", err, tt.want)
 			}
@@ -185,7 +186,7 @@ func TestMintRefusesACredentialLongerThanTheCeiling(t *testing.T) {
 	provider := &stubProvider{minTTL: KubernetesMinTTL, lifetime: 30 * 24 * time.Hour}
 	b, _ := newBroker(t, provider, cluster, testTrust("cell-trust"))
 
-	cred, _, err := b.Mint(t.Context(), cluster, nil, 0, "repo:acme/app")
+	cred, _, err := b.Mint(t.Context(), cluster, nil, nil, 0, "repo:acme/app")
 	if err == nil {
 		t.Fatalf("Mint() = %v, want an error for an over-long credential", cred)
 	}
@@ -243,7 +244,7 @@ func TestMintLogsNoTokenMaterial(t *testing.T) {
 	cluster := testCluster("prod-euw1", map[string]string{"env": "prod"})
 	b, logs := newBroker(t, &stubProvider{minTTL: KubernetesMinTTL}, cluster, testTrust("cell-trust"))
 
-	if _, _, err := b.Mint(t.Context(), cluster, nil, 0, "repo:acme/app"); err != nil {
+	if _, _, err := b.Mint(t.Context(), cluster, nil, nil, 0, "repo:acme/app"); err != nil {
 		t.Fatalf("Mint() = %v, want nil", err)
 	}
 
@@ -334,6 +335,60 @@ func TestValidateTrust(t *testing.T) {
 			}
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("ValidateTrust() = %v, want %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+// TestBrokerMintsAsThePolicyNames runs the real provider behind the broker, so
+// the account a policy names reaches the TokenRequest and an unlisted one
+// surfaces as ErrServiceAccountNotPermitted through the broker's wrapping,
+// which is what the placement route maps to its refusal.
+func TestBrokerMintsAsThePolicyNames(t *testing.T) {
+	cluster := testCluster("prod-euw1", map[string]string{"env": "prod"})
+	trust := testTrust("cell-trust")
+	trust.Spec.Kubernetes.AllowedServiceAccounts = []cellcastv1beta1.ServiceAccountReference{
+		{Namespace: "apps", Name: "reader"},
+	}
+
+	tests := []struct {
+		name    string
+		mintAs  *cellcastv1beta1.ServiceAccountReference
+		wantSA  string
+		wantErr error
+	}{
+		{name: "a policy naming none gets the default", mintAs: nil, wantSA: "apps/deployer"},
+		{name: "a listed account", mintAs: &cellcastv1beta1.ServiceAccountReference{Namespace: "apps", Name: "reader"}, wantSA: "apps/reader"},
+		{name: "an unlisted account", mintAs: &cellcastv1beta1.ServiceAccountReference{Namespace: "apps", Name: "admin"}, wantErr: ErrServiceAccountNotPermitted},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			issuer := &tokenIssuer{saExists: true}
+			provider := NewKubernetesProvider(
+				func(context.Context, *cellcastv1beta1.Cluster, *cellcastv1beta1.TrustConfig) (kubernetes.Interface, error) {
+					return issuer.clientset(), nil
+				})
+			b, _ := newBroker(t, provider, cluster, trust)
+
+			cred, _, err := b.Mint(t.Context(), cluster, nil, tt.mintAs, 0, "repo:acme/app")
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) || cred != nil {
+					t.Fatalf("Mint() = %v, %v; want no credential and %v", cred, err, tt.wantErr)
+				}
+				if issuer.gotName != "" {
+					t.Errorf("a TokenRequest was sent for %s/%s", issuer.gotNamespace, issuer.gotName)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Mint() = %v, want nil", err)
+			}
+			if got := cred.Namespace + "/" + cred.ServiceAccount; got != tt.wantSA {
+				t.Errorf("credential acts as %s, want %s", got, tt.wantSA)
+			}
+			if got := issuer.gotNamespace + "/" + issuer.gotName; got != tt.wantSA {
+				t.Errorf("TokenRequest went to %s, want %s", got, tt.wantSA)
 			}
 		})
 	}

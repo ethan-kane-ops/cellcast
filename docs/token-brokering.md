@@ -31,6 +31,44 @@ in that cell, for the granted lifetime. **Whatever that service account is
 granted is what cellcast can hand out**, so it is the object to review, not this
 one.
 
+## Different accounts for different policies
+
+By default every pipeline placed on a cell gets a token for the same account,
+whichever policy admitted it. When two policies share a cell and should not
+share permissions, the cell lists the further accounts a policy may choose:
+
+```yaml
+  kubernetes:
+    serviceAccountName: deployer
+    namespace: apps
+    allowedServiceAccounts:
+      - namespace: apps
+        name: migrator
+```
+
+and the policy names one:
+
+```yaml
+spec:
+  mintAs:
+    serviceAccount:
+      namespace: apps
+      name: migrator
+```
+
+The cell's owner writes the list and the policy author chooses from it. A
+policy naming an account a cell does not list is never placed on that cell, and
+never minted for as `deployer` instead. If no permitted cell lists it, the
+placement is refused with `ServiceAccountNotPermitted`. A policy with no
+`mintAs` behaves exactly as before.
+
+**The hub's credential for the cell has to reach every listed account.** Grant
+`create` on `serviceaccounts/token` with `resourceNames` set to exactly the
+default and the listed accounts, in each account's namespace. The hub refuses
+to mint an unlisted account whatever its RBAC allows, but a credential that can
+mint any account in the cell is worth stealing on its own. The
+[threat model](threat-model.md) (T-08) has the Role.
+
 `credentialSource` takes one of two forms and never both:
 
 | Form | Used when |
@@ -112,13 +150,15 @@ mean the hub holding permission to introspect it.
 
 Whoever controls the hub's ServiceAccount can read the trust configuration it
 holds and mint what that configuration allows: a token for the named service
-account, in the named namespace, in each registered cell. That is the hub's job,
+account, or a listed one, in each registered cell. That is the hub's job,
 so it cannot be designed away.
 
 What it does **not** grant: any credential already issued (none are stored), any
 access beyond what each cell's service account has, or anything in a cell whose
 `TrustConfig` the hub does not hold. Scoping those service accounts tightly is
-the mitigation, and it is why the minted identity is a `serviceAccountName` and
-a `namespace` rather than a cluster-admin kubeconfig.
+the mitigation, and it is why the minted identity is a named service account in
+a named namespace rather than a cluster-admin kubeconfig. Every account in
+`allowedServiceAccounts` is one more the hub can mint in that cell, so list only
+the ones a policy actually selects.
 
 The full analysis is in the [threat model](threat-model.md).

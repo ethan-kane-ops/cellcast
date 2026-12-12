@@ -750,7 +750,9 @@ verify-mint:
     # a fake client cannot check it: the TokenRequest API refuses any lifetime
     # under ten minutes, and a fake accepts whatever it is given. This spins up a
     # cluster, mints for real, and asserts the credential authenticates as the
-    # configured service account and is bounded by that account's RBAC.
+    # configured service account and is bounded by that account's RBAC, and
+    # that a policy's mintAs selects a different account only when the
+    # TrustConfig lists it.
     #
     # Not part of `check`: it needs docker and takes about a minute.
     set -euo pipefail
@@ -771,6 +773,15 @@ verify-mint:
     # exactly this and not the permissions the hub itself holds.
     kubectl -n apps create role deployer --verb=list,get,watch --resource=pods
     kubectl -n apps create rolebinding deployer --role=deployer --serviceaccount=apps:deployer
+    # A second account a policy can select through mintAs (ADR-016), granted
+    # something deployer is not, so two policies on one cell get tokens that
+    # can do different things. And one that exists, with RBAC, and that no
+    # TrustConfig lists: the hub can mint for it here and must refuse to.
+    kubectl -n apps create sa config-reader
+    kubectl -n apps create role config-reader --verb=list,get --resource=configmaps
+    kubectl -n apps create rolebinding config-reader --role=config-reader --serviceaccount=apps:config-reader
+    kubectl -n apps create sa unlisted
+    kubectl -n apps create rolebinding unlisted --role=config-reader --serviceaccount=apps:unlisted
     CELLCAST_LIVE=1 go test ./internal/hub/broker/ -run TestLiveMint -v -count=1
 
 # Place a workload end to end, then kill the hub and check every fallback stance

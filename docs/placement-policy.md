@@ -38,6 +38,10 @@ spec:
   allowDarkTargeting: false
   stickiness:
     mode: Preferred
+  mintAs:
+    serviceAccount:
+      namespace: apps
+      name: deployer
 ```
 
 ### `subjects`
@@ -98,6 +102,19 @@ The Kubernetes `TokenRequest` API enforces a floor of ten minutes and applies no
 maximum of its own unless the cluster operator configured one. A `max` below ten
 minutes therefore produces a policy that admits placements and can never mint
 for them.
+
+### `mintAs`
+
+The service account a credential minted under this policy acts as. Optional.
+Unset, it is each cell's `TrustConfig` default, `serviceAccountName`.
+
+Set, every cell the policy should place on must list the account in its
+`TrustConfig`'s `allowedServiceAccounts` (the default needs no entry). A cell
+that does not is refused at the `serviceaccount` stage, after `permission` and
+before scoring, and is never minted for as its default instead. A policy whose
+permitted cells all refuse it gets `ServiceAccountNotPermitted`. The cell's
+owner decides which identities a cell can hand out; this field chooses among
+them ([ADR-016](architecture.md#adr-016-a-policy-chooses-the-identity-it-mints-as-from-a-list-the-cell-owns)).
 
 ### `allowDarkTargeting`
 
@@ -254,3 +271,16 @@ this hub does not verify "https://gitlab.example.com"; it was started with
 
 The fix is a `--oidc-issuer` flag on the hub, not an edit to the policy. See
 [Extending](extending.md) for which provider name to give it.
+
+A policy with `mintAs` also carries a `ServiceAccountPermitted` condition, which
+names each matched cell that cannot mint the account and why:
+
+```console
+$ kubectl -n cellcast-system get placementpolicy migrations \
+    -o jsonpath='{.status.conditions[?(@.type=="ServiceAccountPermitted")].message}'
+placement refuses 1 of 2 matched cell(s) because they cannot mint as apps/migrator:
+prod-use1 (TrustConfig "prod-use1" does not list it)
+```
+
+The fix is an entry in that cell's `allowedServiceAccounts`, and the spoke RBAC
+to match.

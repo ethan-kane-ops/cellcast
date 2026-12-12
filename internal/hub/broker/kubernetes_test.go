@@ -340,3 +340,75 @@ func TestTheMintingFloorIsTheOneTheAPIServerEnforces(t *testing.T) {
 		t.Errorf("MinTTL() = %s, want %s", got, KubernetesMinTTL)
 	}
 }
+
+// TestKubernetesProviderMintsThePolicysServiceAccount covers ADR-016: a policy
+// naming an account the cell lists gets a token for that account, not for the
+// cell's default, and the credential says which one it acts as.
+func TestKubernetesProviderMintsThePolicysServiceAccount(t *testing.T) {
+	issuer := &tokenIssuer{saExists: true}
+	provider := NewKubernetesProvider(
+		func(context.Context, *cellcastv1beta1.Cluster, *cellcastv1beta1.TrustConfig) (kubernetes.Interface, error) {
+			return issuer.clientset(), nil
+		})
+
+	trust := testTrust("cell-trust")
+	trust.Spec.Kubernetes.AllowedServiceAccounts = []cellcastv1beta1.ServiceAccountReference{
+		{Namespace: "batch", Name: "runner"},
+	}
+
+	cred, err := provider.Mint(t.Context(), MintRequest{
+		Cluster: testCluster("prod-euw1", nil),
+		Trust:   trust,
+		TTL:     15 * time.Minute,
+		MintAs:  &cellcastv1beta1.ServiceAccountReference{Namespace: "batch", Name: "runner"},
+	})
+	if err != nil {
+		t.Fatalf("Mint() = %v, want nil", err)
+	}
+	if issuer.gotNamespace != "batch" || issuer.gotName != "runner" {
+		t.Errorf("TokenRequest went to %s/%s, want batch/runner", issuer.gotNamespace, issuer.gotName)
+	}
+	if cred.Namespace != "batch" || cred.ServiceAccount != "runner" {
+		t.Errorf("credential reports %s/%s, want batch/runner", cred.Namespace, cred.ServiceAccount)
+	}
+}
+
+// TestKubernetesProviderRefusesAnUnlistedServiceAccount is the allow-list
+// itself. The refusal happens before the spoke is contacted, so an unlisted
+// account costs no connection and no TokenRequest, and the hub's own spoke
+// RBAC is never what decides it.
+func TestKubernetesProviderRefusesAnUnlistedServiceAccount(t *testing.T) {
+	tests := []struct {
+		name   string
+		mintAs cellcastv1beta1.ServiceAccountReference
+	}{
+		{name: "an account the cell does not list", mintAs: cellcastv1beta1.ServiceAccountReference{Namespace: "apps", Name: "admin"}},
+		{name: "a listed name in another namespace", mintAs: cellcastv1beta1.ServiceAccountReference{Namespace: "kube-system", Name: "runner"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			connected := false
+			provider := NewKubernetesProvider(
+				func(context.Context, *cellcastv1beta1.Cluster, *cellcastv1beta1.TrustConfig) (kubernetes.Interface, error) {
+					connected = true
+					return (&tokenIssuer{saExists: true}).clientset(), nil
+				})
+
+			trust := testTrust("cell-trust")
+			trust.Spec.Kubernetes.AllowedServiceAccounts = []cellcastv1beta1.ServiceAccountReference{
+				{Namespace: "batch", Name: "runner"},
+			}
+
+			cred, err := provider.Mint(t.Context(), MintRequest{
+				Cluster: testCluster("prod-euw1", nil), Trust: trust, TTL: 15 * time.Minute, MintAs: &tt.mintAs,
+			})
+			if !errors.Is(err, ErrServiceAccountNotPermitted) {
+				t.Fatalf("Mint() = %v, %v; want ErrServiceAccountNotPermitted", cred, err)
+			}
+			if connected {
+				t.Error("the provider connected to the spoke before refusing an unlisted account")
+			}
+		})
+	}
+}
