@@ -37,6 +37,10 @@ const (
 	// capacity, so the hub cannot tell which is least loaded.
 	CapacityUnknown Reason = "CapacityUnknown"
 
+	// InsufficientCapacity means every permitted, eligible cell reported fresh
+	// capacity and the resources the caller asked for fit in none of them.
+	InsufficientCapacity Reason = "InsufficientCapacity"
+
 	// PlacementUnavailable means the hub is running but cannot decide: its
 	// placement engine is not wired up, its registry has not synced, or the
 	// replica that answered has not yet heard from the fleet it would score.
@@ -68,7 +72,7 @@ const (
 func All() []Reason {
 	return []Reason{
 		NoPolicy, DarkNotPermitted, NoPermittedCells, InvalidRequest,
-		NoEligibleCells, CapacityUnknown, PlacementUnavailable, RateLimited,
+		NoEligibleCells, CapacityUnknown, InsufficientCapacity, PlacementUnavailable, RateLimited,
 		MintUnavailable, MintFailed, Unknown,
 	}
 }
@@ -95,7 +99,11 @@ func Optimisation(r Reason) bool {
 	// before it has evaluated any policy, never a finding that the caller is
 	// not permitted. A stance never yields a credential, so answering one
 	// grants nothing the caller did not already have.
-	case NoEligibleCells, CapacityUnknown, PlacementUnavailable, RateLimited:
+	//
+	// InsufficientCapacity is a finding about the fleet, not about the caller.
+	// The fit check is aggregate per cell and approximate, so a stance that
+	// lands on a full cell costs pending pods, never an unauthorised cell.
+	case NoEligibleCells, CapacityUnknown, InsufficientCapacity, PlacementUnavailable, RateLimited:
 		return true
 	default:
 		return false

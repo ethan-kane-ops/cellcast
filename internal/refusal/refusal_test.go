@@ -24,8 +24,11 @@ func TestOptimisationClassifiesEveryReason(t *testing.T) {
 		refusal.InvalidRequest: false,
 
 		// Optimisation. The caller is permitted; the hub cannot rank.
-		refusal.NoEligibleCells:      true,
-		refusal.CapacityUnknown:      true,
+		refusal.NoEligibleCells: true,
+		refusal.CapacityUnknown: true,
+		// The hub saw the fleet and nothing fits. Not authorization, and it
+		// clears as the fleet changes.
+		refusal.InsufficientCapacity: true,
 		refusal.PlacementUnavailable: true,
 		// Declined before policy was evaluated, like the one above.
 		refusal.RateLimited: true,
