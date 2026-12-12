@@ -2,6 +2,7 @@ package placement
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"slices"
@@ -339,6 +340,36 @@ func TestRefusalsAreDistinguishable(t *testing.T) {
 			_, err := engine.Place(t.Context(), caller(nil), Request{})
 			if !errors.Is(err, tt.want) {
 				t.Fatalf("Place() = %v, want %v", err, tt.want)
+			}
+		})
+	}
+}
+
+// TestRefusalPrecedenceAcrossStages pins which refusal wins when cells stop at
+// different stages: a refusal that clears on its own outranks one that needs an
+// edit, and an unseen cell outranks a full one.
+func TestRefusalPrecedenceAcrossStages(t *testing.T) {
+	tests := []struct {
+		name   string
+		stages []string
+		want   error
+	}{
+		{"nothing permitted", []string{StagePermission}, ErrNoPermittedCells},
+		{"account listed nowhere", []string{StagePermission, StageServiceAccount}, ErrServiceAccountNotPermitted},
+		{"unlisted beside draining", []string{StageServiceAccount, StageState}, ErrNoEligibleCells},
+		{"unlisted beside full", []string{StageServiceAccount, StageFit}, ErrInsufficientCapacity},
+		{"draining beside full", []string{StageState, StageFit}, ErrInsufficientCapacity},
+		{"full beside unknown", []string{StageFit, StageCapacity}, ErrCapacityUnknown},
+		{"unlisted beside unknown", []string{StageServiceAccount, StageCapacity}, ErrCapacityUnknown},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			candidates := make([]Candidate, len(tt.stages))
+			for i, s := range tt.stages {
+				candidates[i] = Candidate{Cell: fmt.Sprintf("c%d", i), Stage: s, Reason: "refused"}
+			}
+			if got := refusalFor(candidates); !errors.Is(got, tt.want) {
+				t.Fatalf("refusalFor(%v) = %v, want %v", tt.stages, got, tt.want)
 			}
 		})
 	}

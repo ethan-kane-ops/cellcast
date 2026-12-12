@@ -96,3 +96,30 @@ spec:
   tokenTTL:
     default: 30m
     max: 1h
+---
+# A second policy on the same cells with different permissions there. The
+# migration workflow mints as apps/migrator; the deploy under checkout-prod
+# keeps minting as each cell's default, apps/deployer.
+apiVersion: cellcast.io/v1beta1
+kind: PlacementPolicy
+metadata:
+  name: checkout-migrations
+  namespace: cellcast-system
+spec:
+  subjects:
+    - issuer: https://token.actions.githubusercontent.com
+      subject: repo:acme/checkout:ref:refs/heads/main
+      claims:
+        repository: acme/checkout
+        workflow: migrate
+  # Only prod-euw1's TrustConfig lists apps/migrator. Selecting prod-use1 as
+  # well would not widen anything: it would be refused at the serviceaccount
+  # stage, and the policy's ServiceAccountPermitted condition would name it.
+  permittedCells:
+    matchLabels:
+      env: prod
+      region: euw1
+  mintAs:
+    serviceAccount:
+      namespace: apps
+      name: migrator

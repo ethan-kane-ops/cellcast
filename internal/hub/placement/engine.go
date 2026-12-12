@@ -55,15 +55,25 @@ var (
 	// ordinary placement, because a QA smoke test landing on a live cell is the
 	// opposite of what was asked for.
 	ErrDarkNotPermitted = errors.New("policy does not permit dark targeting")
+
+	// ErrServiceAccountNotPermitted means the policy names a service account
+	// in spec.mintAs and no permitted cell's TrustConfig lists it. An
+	// authorization refusal: the cell's owner has not agreed to hand that
+	// identity out, and retrying will not change that (ADR-016).
+	ErrServiceAccountNotPermitted = errors.New("no permitted cell lists the policy's service account")
 )
 
 // Stages a candidate can be refused at, in the order they are applied.
 const (
 	StagePermission = "permission"
-	StageState      = "state"
-	StageCapacity   = "capacity"
-	StageFit        = "fit"
-	StageScore      = "score"
+	// StageServiceAccount refuses a cell whose TrustConfig does not list the
+	// service account the policy names. It runs only for a policy that names
+	// one.
+	StageServiceAccount = "serviceaccount"
+	StageState          = "state"
+	StageCapacity       = "capacity"
+	StageFit            = "fit"
+	StageScore          = "score"
 
 	// StageStickiness refuses nothing. It is how the explain table marks a
 	// chosen cell that was kept because the workload was placed there last.
@@ -127,6 +137,10 @@ type Decision struct {
 	// authorised the placement. Looking it up again afterwards would open a
 	// window where the two could disagree.
 	TokenTTL *cellcastv1beta1.TokenTTLPolicy
+	// MintAs is the service account the governing policy names, nil when it
+	// names none. Carried for the same reason as TokenTTL: the broker mints as
+	// the identity the authorising policy chose, not one looked up again.
+	MintAs *cellcastv1beta1.ServiceAccountReference
 	// Candidates is every registered cell with its verdict, ordered by name.
 	Candidates []Candidate
 	// Previous is the cell the workload was last placed in under this policy.
@@ -297,6 +311,7 @@ func (e *Engine) Place(ctx context.Context, id *identity.Identity, req Request) 
 		Strategy:     strategyOf(policy),
 		TargetedDark: req.TargetDark,
 		TokenTTL:     policy.Spec.TokenTTL,
+		MintAs:       policy.Spec.MintAsServiceAccount(),
 		Candidates:   candidates,
 	}
 
@@ -411,11 +426,52 @@ func (e *Engine) candidates(ctx context.Context, policy *cellcastv1beta1.Placeme
 		return nil, fmt.Errorf("listing clusters: %w", err)
 	}
 
+	mintable, err := e.mintable(ctx, policy)
+	if err != nil {
+		return nil, err
+	}
+
 	var snapshot map[string]capacity.Entry
 	if e.capacity != nil {
 		snapshot = e.capacity.Snapshot()
 	}
-	return filter(clusters.Items, selector, req, e.headroom, snapshot), nil
+	return filter(clusters.Items, selector, mintable, req, e.headroom, snapshot), nil
+}
+
+// mintable returns the service account check for a policy, nil for a policy
+// that names no account. Nil skips the stage and reads no TrustConfig, so such
+// a policy places exactly as it did before the stage existed.
+func (e *Engine) mintable(ctx context.Context, policy *cellcastv1beta1.PlacementPolicy) (func(*cellcastv1beta1.Cluster) string, error) {
+	want := policy.Spec.MintAsServiceAccount()
+	if want == nil {
+		return nil, nil
+	}
+
+	var trusts cellcastv1beta1.TrustConfigList
+	if err := e.reader.List(ctx, &trusts, client.InNamespace(e.ns)); err != nil {
+		return nil, fmt.Errorf("listing trust configurations: %w", err)
+	}
+	byName := make(map[string]*cellcastv1beta1.TrustConfig, len(trusts.Items))
+	for i := range trusts.Items {
+		byName[trusts.Items[i].Name] = &trusts.Items[i]
+	}
+
+	// The reasons are shown to the caller by --explain, so they name neither
+	// the account nor the TrustConfig. The policy's ServiceAccountPermitted
+	// condition carries both for the operator.
+	return func(cl *cellcastv1beta1.Cluster) string {
+		trust, ok := byName[cl.Spec.TrustConfigRef.Name]
+		switch {
+		case !ok:
+			return "the cell's trust configuration does not exist"
+		case trust.Spec.Kubernetes == nil:
+			return "the cell's trust configuration does not mint service account tokens"
+		}
+		if _, ok := trust.Spec.Kubernetes.ServiceAccountFor(want); !ok {
+			return "the cell's trust configuration does not list the service account this policy mints as"
+		}
+		return ""
+	}, nil
 }
 
 // startSpan starts a child of the span in ctx, from that span's own provider,
@@ -433,15 +489,17 @@ func strategyOf(policy *cellcastv1beta1.PlacementPolicy) cellcastv1beta1.Scoring
 	return policy.Spec.Strategy
 }
 
-// filter runs the four filter stages over every registered cell.
+// filter runs the filter stages over every registered cell.
 //
 // The stages are ordered cheapest-and-most-restrictive first, and a cell is
 // recorded at the first stage that refuses it. Permission comes first so that
 // a caller can never learn the state or utilisation of a cell it is not
-// permitted to reach.
+// permitted to reach. mintable is the service account stage, nil to skip it;
+// it returns why a cell cannot mint the policy's account, empty when it can.
 func filter(
 	clusters []cellcastv1beta1.Cluster,
 	selector labels.Selector,
+	mintable func(*cellcastv1beta1.Cluster) string,
 	req Request,
 	headroom int,
 	snapshot map[string]capacity.Entry,
@@ -457,6 +515,12 @@ func filter(
 			c.Stage, c.Reason = StagePermission, "cell is not permitted by this caller's policy"
 
 		default:
+			if mintable != nil {
+				if reason := mintable(cl); reason != "" {
+					c.Stage, c.Reason = StageServiceAccount, reason
+					break
+				}
+			}
 			if reason := cl.Spec.State.RejectsPlacement(req.TargetDark); reason != "" {
 				c.Stage, c.Reason = StageState, reason
 				break
@@ -497,10 +561,13 @@ func filter(
 // on fit too. If any was Unknown, the hub cannot say the workload fits
 // nowhere, only that it could not see.
 func refusalFor(candidates []Candidate) error {
-	var permitted, unknown, full bool
+	var permitted, mintable, unknown, full bool
 	for _, c := range candidates {
 		if c.Stage != StagePermission {
 			permitted = true
+		}
+		if c.Stage == StageState || c.Stage == StageCapacity || c.Stage == StageFit {
+			mintable = true
 		}
 		switch c.Stage {
 		case StageCapacity:
@@ -515,8 +582,10 @@ func refusalFor(candidates []Candidate) error {
 		return ErrCapacityUnknown
 	case full:
 		return ErrInsufficientCapacity
-	case permitted:
+	case mintable:
 		return ErrNoEligibleCells
+	case permitted:
+		return ErrServiceAccountNotPermitted
 	default:
 		return ErrNoPermittedCells
 	}

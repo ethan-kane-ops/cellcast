@@ -44,15 +44,17 @@ func newFakeClient(t *testing.T, objs ...client.Object) client.Client {
 		Build()
 }
 
-// registryServer returns an authenticated server backed by k8s.
+// registryServer returns a server backed by k8s, called by a registry admin.
 func registryServer(t *testing.T, k8s client.Client) *Server {
 	t.Helper()
 	id := &identity.Identity{Issuer: "https://example.test", Subject: "repo:example/app"}
+	cfg := DefaultConfig()
+	cfg.RegistryAdmins = []RegistryAdmin{{Issuer: id.Issuer, Subject: id.Subject}}
 	opts := []Option{WithAuthenticator(stubAuthenticator{id: id})}
 	if k8s != nil {
 		opts = append(opts, WithClusterClient(k8s))
 	}
-	return testServer(t, opts...)
+	return testServerWithConfig(t, cfg, opts...)
 }
 
 func do(t *testing.T, srv *Server, method, target, body string) *httptest.ResponseRecorder {
