@@ -183,9 +183,54 @@ The `STAGE` column says where a cell dropped out:
 | `permission` | The policy's `permittedCells` does not select it |
 | `state` | It is `DRAINING`, or `DARK` without a dark-targeting request |
 | `capacity` | Its capacity is stale or missing, so it cannot be ranked |
+| `fit` | The resources the caller asked for do not fit in it (see below) |
 | `stickiness` | Not a refusal: the chosen cell, kept because the workload was placed there last time |
 
 A cell excluded at `capacity` is a monitoring problem, not a policy problem.
+
+### Asking for room
+
+By default the hub ranks cells by utilisation and does not know how big the
+workload is, so `LeastLoaded` can pick a small, quiet cell the deploy does not
+fit in. A caller that states what each replica requests gets those cells
+refused at the `fit` stage:
+
+```console
+$ cellcast place --workload checkout-api --dry-run --explain --cpu 500m --memory 1Gi --replicas 3
+would place checkout-api on prod-euw2 (policy app-prod, LeastLoaded, confidence high)
+
+CELL       VERDICT  STAGE  UTILISATION  DETAIL
+prod-euw1  refused  fit                 cpu does not fit: needs 3 x 500m = 1500m, 1200m free of 2000m allocatable
+prod-euw2  chosen          61%
+```
+
+`--cpu` and `--memory` take the quantities a pod spec uses and are per replica.
+`--replicas` multiplies both and defaults to 1. `cellcast policy test` accepts
+the same three flags. Without any of them the request is unchanged and no cell
+is refused for size.
+
+A cell is refused when, on any dimension the request names, its committed
+requests plus `replicas` times the request exceed its allocatable less the hub's
+headroom. Committed means pod requests, not usage, because the scheduler places
+on requests.
+
+**The check is per cell, not per node.** The agent reports each cell's sums, so
+a cell with 1500m free spread as 500m across three nodes passes a request for
+one 1000m replica that no node can schedule. Passing is necessary for the
+replicas to schedule and not sufficient. Failing is conclusive: no arrangement
+of the pods fits. Taints, affinity, pod limits and extended resources such as
+GPUs are not considered.
+
+The hub's `--fit-headroom-percent` (chart value `hub.capacity.fitHeadroomPercent`)
+holds back a share of each cell's allocatable from this check. It defaults to 0,
+so that every fit refusal is a cell that cannot take the workload. Raising it
+buys a margin against fragmentation across nodes at the cost of refusing some
+cells that could have. It never applies to a request that names no resources.
+
+When every permitted, eligible cell is refused on fit the refusal is
+`InsufficientCapacity`. If any of them had stale capacity instead, it is
+`CapacityUnknown`, because the hub cannot say the workload fits nowhere when it
+could not see one of the cells.
 
 That table only exists once a policy has matched. When none does, the refusal is
 `NoPolicy` and carries nothing else, because naming which selector missed would

@@ -98,6 +98,7 @@ what a compromise of this process does and does not grant.`,
 	f.DurationVar(&cfg.CapacityStaleness, "capacity-staleness", cfg.CapacityStaleness, "how long an agent capacity report stays usable before the cell is excluded from scoring")
 	f.DurationVar(&cfg.CapacityRetention, "capacity-retention", cfg.CapacityRetention, "how long a stale capacity entry is kept before it is dropped entirely")
 	f.IntVar(&cfg.CapacityMaxCells, "capacity-max-cells", cfg.CapacityMaxCells, "maximum number of cells held in the in-memory capacity index")
+	f.IntVar(&cfg.FitHeadroomPercent, "fit-headroom-percent", cfg.FitHeadroomPercent, "percentage of each cell's allocatable CPU and memory a placement naming resources may not use, 0 to 99")
 	f.StringVar(&cfg.Peers, "peers", cfg.Peers, "host:port resolving to every hub replica, to relay each capacity report to the others; empty relays nothing")
 	f.DurationVar(&cfg.TokenTTLCeiling, "token-max-ttl", cfg.TokenTTLCeiling, "absolute ceiling on minted credential lifetime; no policy or request may exceed it")
 	f.Float64Var(&cfg.PlacementRateLimit, "placement-rate-limit", cfg.PlacementRateLimit, "placements a second one caller may make, per replica; 0 turns the limit off")
@@ -214,7 +215,8 @@ func run(ctx context.Context, cfg hub.Config, mgrOpts hub.ManagerOptions, authCf
 	if err := memory.SetupWithManager(ctx, mgr); err != nil {
 		return err
 	}
-	engine := placement.NewEngine(mgr.GetClient(), index, cfg.Namespace, log, placement.WithMemory(memory))
+	engine := placement.NewEngine(mgr.GetClient(), index, cfg.Namespace, log,
+		placement.WithMemory(memory), placement.WithHeadroom(cfg.FitHeadroomPercent))
 
 	// Registered with controller-runtime's registry, which is what the
 	// manager's metrics endpoint already serves. A second listener would mean a

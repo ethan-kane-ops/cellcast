@@ -72,6 +72,11 @@ hub:
     retention: 1h
     # -- Bound on the in-memory capacity index.
     maxCells: 1000
+    # -- Percentage of each cell's allocatable CPU and memory that a placement
+    # naming resources may not use, 0 to 99. At 0 a cell is refused only when
+    # the replicas cannot fit in it at all. The check is against per-cell sums,
+    # so a margin covers capacity split across nodes too small for a replica.
+    fitHeadroomPercent: 0
 
   # -- How long a starting replica waits for the fleet to report before it goes
   # ready anyway. Agents heartbeat through the Service and a Service routes only

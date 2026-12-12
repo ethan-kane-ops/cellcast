@@ -44,6 +44,12 @@ var (
 	// what happens next. It is never resolved by picking one.
 	ErrCapacityUnknown = errors.New("no permitted cell has usable capacity")
 
+	// ErrInsufficientCapacity means every permitted, eligible cell reported
+	// fresh capacity and the requested resources fit in none of them. Distinct
+	// from ErrCapacityUnknown: there the hub could not see, here it saw and the
+	// answer was no.
+	ErrInsufficientCapacity = errors.New("the requested resources fit in no permitted cell")
+
 	// ErrDarkNotPermitted means the caller asked for a dark cell under a policy
 	// that does not allow it. Refused rather than quietly downgraded to an
 	// ordinary placement, because a QA smoke test landing on a live cell is the
@@ -56,6 +62,7 @@ const (
 	StagePermission = "permission"
 	StageState      = "state"
 	StageCapacity   = "capacity"
+	StageFit        = "fit"
 	StageScore      = "score"
 
 	// StageStickiness refuses nothing. It is how the explain table marks a
@@ -80,6 +87,10 @@ type Request struct {
 	// serving no production traffic. Honoured only when the caller's policy
 	// sets allowDarkTargeting.
 	TargetDark bool
+
+	// Resources is what the workload asks for. The zero value skips the fit
+	// stage, so a request that names none is placed as it always was.
+	Resources Resources
 }
 
 // Candidate is one cell's journey through the filter.
@@ -153,9 +164,10 @@ const (
 
 // Confidence reports how much of the permitted fleet the decision could see.
 //
-// Only capacity exclusions count. A draining or dark cell was excluded by a
+// Only capacity exclusions count. A draining or dark cell was excluded by
 // an operator action, and its absence is not a gap in the hub's view;
-// a cell whose agent stopped reporting is exactly that gap.
+// a cell whose agent stopped reporting is exactly that gap. A cell refused on
+// fit reported fresh capacity, so it is not a gap either.
 func (d *Decision) Confidence() Confidence {
 	for _, c := range d.Candidates {
 		if c.Stage == StageCapacity {
@@ -193,6 +205,10 @@ type Engine struct {
 	// memory is where each workload was last placed. Nil places every request
 	// afresh, whatever a policy's stickiness says.
 	memory *Memory
+
+	// headroom is the percentage of each cell's allocatable that the fit
+	// stage holds back.
+	headroom int
 }
 
 // Option configures an Engine.
@@ -239,6 +255,13 @@ func (e *Engine) Remember(ctx context.Context, d *Decision) error {
 	return e.memory.remember(ctx, d)
 }
 
+// WithHeadroom holds back a percentage of each cell's allocatable CPU and
+// memory when checking whether a request fits. It applies only to requests
+// that name resources.
+func WithHeadroom(percent int) Option {
+	return func(e *Engine) { e.headroom = percent }
+}
+
 // Place resolves a caller and a request to a cell.
 //
 // The order below is the security control. Permission is evaluated before
@@ -264,7 +287,7 @@ func (e *Engine) Place(ctx context.Context, id *identity.Identity, req Request) 
 		return nil, &RefusedError{Err: ErrDarkNotPermitted, Policy: policy.Name}
 	}
 
-	candidates, err := e.candidates(ctx, policy, req.TargetDark)
+	candidates, err := e.candidates(ctx, policy, req)
 	if err != nil {
 		return nil, err
 	}
@@ -374,7 +397,7 @@ func (e *Engine) policyFor(ctx context.Context, id *identity.Identity) (*cellcas
 
 // candidates runs every registered cell through the filter stages under the
 // policy's selector.
-func (e *Engine) candidates(ctx context.Context, policy *cellcastv1beta1.PlacementPolicy, wantDark bool) ([]Candidate, error) {
+func (e *Engine) candidates(ctx context.Context, policy *cellcastv1beta1.PlacementPolicy, req Request) ([]Candidate, error) {
 	ctx, span := startSpan(ctx, "filter")
 	defer span.End()
 
@@ -392,7 +415,7 @@ func (e *Engine) candidates(ctx context.Context, policy *cellcastv1beta1.Placeme
 	if e.capacity != nil {
 		snapshot = e.capacity.Snapshot()
 	}
-	return filter(clusters.Items, selector, wantDark, snapshot), nil
+	return filter(clusters.Items, selector, req, e.headroom, snapshot), nil
 }
 
 // startSpan starts a child of the span in ctx, from that span's own provider,
@@ -410,7 +433,7 @@ func strategyOf(policy *cellcastv1beta1.PlacementPolicy) cellcastv1beta1.Scoring
 	return policy.Spec.Strategy
 }
 
-// filter runs the three filter stages over every registered cell.
+// filter runs the four filter stages over every registered cell.
 //
 // The stages are ordered cheapest-and-most-restrictive first, and a cell is
 // recorded at the first stage that refuses it. Permission comes first so that
@@ -419,7 +442,8 @@ func strategyOf(policy *cellcastv1beta1.PlacementPolicy) cellcastv1beta1.Scoring
 func filter(
 	clusters []cellcastv1beta1.Cluster,
 	selector labels.Selector,
-	wantDark bool,
+	req Request,
+	headroom int,
 	snapshot map[string]capacity.Entry,
 ) []Candidate {
 	out := make([]Candidate, 0, len(clusters))
@@ -433,7 +457,7 @@ func filter(
 			c.Stage, c.Reason = StagePermission, "cell is not permitted by this caller's policy"
 
 		default:
-			if reason := cl.Spec.State.RejectsPlacement(wantDark); reason != "" {
+			if reason := cl.Spec.State.RejectsPlacement(req.TargetDark); reason != "" {
 				c.Stage, c.Reason = StageState, reason
 				break
 			}
@@ -447,6 +471,12 @@ func filter(
 				// that broke badly enough to stop reporting would win every
 				// placement (docs/architecture.md ADR-002).
 				c.Stage, c.Reason = StageCapacity, "capacity is stale; the cell is Unknown and excluded"
+			case !req.Resources.IsZero():
+				if reason := fitReason(req.Resources, entry, headroom); reason != "" {
+					c.Stage, c.Reason = StageFit, reason
+					break
+				}
+				c.Admitted, c.Utilisation = true, entry.Utilisation
 			default:
 				c.Admitted, c.Utilisation = true, entry.Utilisation
 			}
@@ -462,20 +492,29 @@ func filter(
 // refusalFor turns an empty candidate set into the most specific error it
 // supports, so an operator is pointed at the stage that actually stopped the
 // request rather than at the last one.
+//
+// A cell refused on fit counts only when every other eligible cell was refused
+// on fit too. If any was Unknown, the hub cannot say the workload fits
+// nowhere, only that it could not see.
 func refusalFor(candidates []Candidate) error {
-	var permitted, eligible bool
+	var permitted, unknown, full bool
 	for _, c := range candidates {
 		if c.Stage != StagePermission {
 			permitted = true
 		}
-		if c.Stage == StageCapacity {
-			eligible = true
+		switch c.Stage {
+		case StageCapacity:
+			unknown = true
+		case StageFit:
+			full = true
 		}
 	}
 
 	switch {
-	case eligible:
+	case unknown:
 		return ErrCapacityUnknown
+	case full:
+		return ErrInsufficientCapacity
 	case permitted:
 		return ErrNoEligibleCells
 	default:

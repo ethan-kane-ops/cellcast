@@ -58,6 +58,17 @@ type Config struct {
 	CapacityRetention time.Duration
 	// CapacityMaxCells bounds the in-memory capacity index.
 	CapacityMaxCells int
+	// FitHeadroomPercent is the share of each cell's allocatable CPU and
+	// memory that a placement naming resources may not use. It applies only to
+	// requests that name resources.
+	//
+	// Zero by default, which makes a fit refusal conclusive: the requested
+	// replicas cannot be scheduled on the cell however its pods are arranged.
+	// The check is against per-cell sums, so passing it never guaranteed a fit
+	// anyway; headroom is for an operator who wants a margin for fragmentation
+	// across nodes and accepts that some refusals will then be for cells that
+	// could in fact have taken the workload.
+	FitHeadroomPercent int
 	// Peers is a DNS name and port, as host:port, that resolve to every
 	// replica of this hub. Each capacity report a replica accepts is relayed to
 	// the others there. Empty relays nothing, which is right for one replica.
@@ -190,6 +201,9 @@ func (c Config) Validate() error {
 	}
 	if c.CapacityMaxCells <= 0 {
 		return fmt.Errorf("capacity-max-cells must be positive, got %d", c.CapacityMaxCells)
+	}
+	if c.FitHeadroomPercent < 0 || c.FitHeadroomPercent > placement.MaxHeadroom {
+		return fmt.Errorf("fit-headroom-percent must be between 0 and %d, got %d", placement.MaxHeadroom, c.FitHeadroomPercent)
 	}
 	if c.Peers != "" {
 		if host, port, err := net.SplitHostPort(c.Peers); err != nil || host == "" || port == "" {
