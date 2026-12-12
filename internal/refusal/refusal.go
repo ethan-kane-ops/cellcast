@@ -25,6 +25,9 @@ const (
 	// NoPermittedCells means the matching policy's selector permits no
 	// registered cell.
 	NoPermittedCells Reason = "NoPermittedCells"
+	// Frozen means the matching policy has a freeze window in force. The
+	// response carries the window's reason and when the freeze lifts.
+	Frozen Reason = "Frozen"
 
 	// InvalidRequest means the request itself was malformed.
 	InvalidRequest Reason = "InvalidRequest"
@@ -67,7 +70,7 @@ const (
 // necessarily the right one.
 func All() []Reason {
 	return []Reason{
-		NoPolicy, DarkNotPermitted, NoPermittedCells, InvalidRequest,
+		NoPolicy, DarkNotPermitted, NoPermittedCells, Frozen, InvalidRequest,
 		NoEligibleCells, CapacityUnknown, PlacementUnavailable, RateLimited,
 		MintUnavailable, MintFailed, Unknown,
 	}

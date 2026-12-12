@@ -103,6 +103,39 @@ type PlacementPolicySpec struct {
 	// +kubebuilder:default={}
 	// +optional
 	Stickiness *Stickiness `json:"stickiness,omitempty"`
+
+	// FreezeWindows are periods during which every placement under this policy
+	// is refused with Frozen: a release, a holiday, an incident.
+	//
+	// A freeze is policy rather than cell state. Draining every cell stops
+	// every policy at once and records nothing about why; a window stops the
+	// callers this policy governs, says why, and says until when. Windows in
+	// the past are ignored, so they can be left in place as a record.
+	// +kubebuilder:validation:MaxItems=64
+	// +listType=atomic
+	// +optional
+	FreezeWindows []FreezeWindow `json:"freezeWindows,omitempty"`
+}
+
+// FreezeWindow is one period during which placement is refused.
+//
+// Half-open: frozen from the instant Start is reached, open again at the
+// instant End is, so two windows that meet leave neither a gap nor an overlap.
+// +kubebuilder:validation:XValidation:rule="self.end > self.start",message="end must be after start"
+type FreezeWindow struct {
+	// Start is when the freeze begins, as an RFC 3339 time.
+	Start metav1.Time `json:"start"`
+
+	// End is when the freeze lifts, as an RFC 3339 time. It must be after
+	// Start.
+	End metav1.Time `json:"end"`
+
+	// Reason is why placement is frozen. It is returned to a refused caller
+	// and written to the audit trail, so write it for the person reading a
+	// failed pipeline's log.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=256
+	Reason string `json:"reason"`
 }
 
 // StickinessMode says whether a placement prefers the cell a workload was last
@@ -153,6 +186,7 @@ type PlacementPolicyStatus struct {
 // +kubebuilder:printcolumn:name="Strategy",type=string,JSONPath=`.spec.strategy`
 // +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].status`
 // +kubebuilder:printcolumn:name="Issuers",type=string,JSONPath=`.status.conditions[?(@.type=="IssuerTrusted")].status`
+// +kubebuilder:printcolumn:name="Frozen",type=string,JSONPath=`.status.conditions[?(@.type=="Frozen")].status`
 // +kubebuilder:printcolumn:name="Cells",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].message`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 

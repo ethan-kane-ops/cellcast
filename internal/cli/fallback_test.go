@@ -84,6 +84,7 @@ func TestFallbackAllowed(t *testing.T) {
 		{name: "no policy matches", err: &Refusal{Status: 403, Reason: refusal.NoPolicy}},
 		{name: "dark targeting refused", err: &Refusal{Status: 403, Reason: refusal.DarkNotPermitted}},
 		{name: "the policy permits no cell", err: &Refusal{Status: 409, Reason: refusal.NoPermittedCells}},
+		{name: "the policy is frozen", err: &Refusal{Status: 403, Reason: refusal.Frozen}},
 		{name: "the request was malformed", err: &Refusal{Status: 400, Reason: refusal.InvalidRequest}},
 
 		// Optimisation. The caller is permitted and the hub cannot rank.

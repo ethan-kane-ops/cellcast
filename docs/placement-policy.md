@@ -38,6 +38,10 @@ spec:
   allowDarkTargeting: false
   stickiness:
     mode: Preferred
+  freezeWindows:
+    - start: "2026-12-20T00:00:00Z"
+      end: "2027-01-04T00:00:00Z"
+      reason: holiday change freeze, see CHG-1042
 ```
 
 ### `subjects`
@@ -148,6 +152,55 @@ wp-5f0c2a9e1b7d4c3a8e6f0b1d2c3a4e5f   app-prod   checkout-api   prod-euw1   3h
 Delete one to have the next placement decide afresh, or edit its `cell` to move
 the workload on its next deploy. The new cell still has to pass the filter.
 
+### `freezeWindows`
+
+Periods during which every placement under this policy is refused, for a
+release, a holiday or an incident:
+
+```yaml
+spec:
+  freezeWindows:
+    - start: "2026-12-20T00:00:00Z"
+      end: "2027-01-04T00:00:00Z"
+      reason: holiday change freeze, see CHG-1042
+```
+
+`start` and `end` are RFC 3339 times; `end` must be after `start`, which the API
+server checks on apply. A window is frozen from the instant `start` is reached
+and open again at the instant `end` is. Windows that overlap or meet are one
+freeze. A window in the past does nothing, so it can stay as a record. Up to 64
+windows per policy.
+
+During a window the hub refuses with `Frozen`, including a `--dark` smoke test,
+and returns the window's `reason` and when the freeze lifts:
+
+```console
+$ cellcast place --workload checkout-api --dry-run
+Frozen: frozen until 2027-01-04T00:00:00Z: holiday change freeze, see CHG-1042
+```
+
+`--on-unavailable` does not answer `Frozen`. The hub decided, and the answer is
+no until the window ends. `reason` is shown to every refused caller under the
+policy, so write it for the person reading a failed build log and keep anything
+private out of it.
+
+A freeze covers the callers this policy governs and nobody else. A caller
+matched by a more specific policy is governed by that one, so a freeze meant to
+cover a team goes on every policy that team's callers match. That is also how to
+leave a break-glass path open during a freeze: a narrower policy with no window.
+
+The policy's `Frozen` condition says whether a freeze is in force now, and the
+hub updates it at each window's start and end:
+
+```console
+$ kubectl -n cellcast-system get placementpolicy app-prod \
+    -o jsonpath='{.status.conditions[?(@.type=="Frozen")].message}'
+placement is frozen until 2027-01-04T00:00:00Z: holiday change freeze, see CHG-1042
+```
+
+The condition is reporting only. Placement reads the windows itself at decision
+time, against the hub's clock.
+
 ## Cell state, which is not policy
 
 A cell's `spec.state` is set by an operator and applies to every policy:
@@ -213,7 +266,20 @@ policy written as `repo:acme/app:pull_request` authenticates that caller
 perfectly and then refuses it.
 
 It mints nothing and can be run as often as a policy is edited. It exits
-non-zero on a refusal, so it works as a pipeline check.
+non-zero on a refusal, so it works as a pipeline check. During a freeze it
+prints the freeze:
+
+```console
+$ cellcast policy test --workload checkout-api
+refused: Frozen
+  placement under the matching policy is frozen
+  frozen until 2027-01-04T00:00:00Z: holiday change freeze, see CHG-1042
+
+the hub read this token as:
+  issuer   https://token.actions.githubusercontent.com
+  subject  repo:acme/checkout:ref:refs/heads/main
+  claims   repository=acme/checkout
+```
 
 ## Policy readiness
 
@@ -234,9 +300,9 @@ anybody this policy names:
 
 ```console
 $ kubectl -n cellcast-system get placementpolicy
-NAME       STRATEGY      READY   ISSUERS   CELLS
-app-prod   LeastLoaded   True    True      selector "env=prod" matches 2 registered cell(s)
-gitlab     LeastLoaded   True    False     selector "env=prod" matches 2 registered cell(s)
+NAME       STRATEGY      READY   ISSUERS   FROZEN   CELLS
+app-prod   LeastLoaded   True    True      False    selector "env=prod" matches 2 registered cell(s)
+gitlab     LeastLoaded   True    False     False    selector "env=prod" matches 2 registered cell(s)
 ```
 
 The second one selects cells perfectly well and can still never match a caller.

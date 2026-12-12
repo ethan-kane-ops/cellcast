@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"sort"
 	"sync"
+	"time"
 
 	"go.opentelemetry.io/otel/trace"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -49,6 +50,11 @@ var (
 	// ordinary placement, because a QA smoke test landing on a live cell is the
 	// opposite of what was asked for.
 	ErrDarkNotPermitted = errors.New("policy does not permit dark targeting")
+
+	// ErrFrozen means the caller's policy has a freeze window in force. An
+	// authorization refusal like the others: an operator has said no for now,
+	// and a fallback stance must not be a way past that.
+	ErrFrozen = errors.New("placement is frozen by policy")
 )
 
 // Stages a candidate can be refused at, in the order they are applied.
@@ -193,6 +199,9 @@ type Engine struct {
 	// memory is where each workload was last placed. Nil places every request
 	// afresh, whatever a policy's stickiness says.
 	memory *Memory
+
+	// now is the clock freeze windows are read against.
+	now func() time.Time
 }
 
 // Option configures an Engine.
@@ -202,6 +211,12 @@ type Option func(*Engine)
 // policy whose stickiness is Preferred.
 func WithMemory(m *Memory) Option {
 	return func(e *Engine) { e.memory = m }
+}
+
+// WithClock sets the clock freeze windows are read against. Tests use it to
+// stand exactly on a window's edge.
+func WithClock(now func() time.Time) Option {
+	return func(e *Engine) { e.now = now }
 }
 
 // NewEngine builds a placement engine.
@@ -217,6 +232,7 @@ func NewEngine(reader client.Reader, index *capacity.Registry, namespace string,
 		ns:       namespace,
 		log:      log,
 		cursors:  make(map[string]uint64),
+		now:      time.Now,
 	}
 	for _, opt := range opts {
 		opt(e)
@@ -255,6 +271,17 @@ func (e *Engine) Place(ctx context.Context, id *identity.Identity, req Request) 
 	policy, err := e.policyFor(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+
+	// Before anything else the policy says, because a freeze stops every
+	// placement under it, dark-targeted ones included. It runs before the
+	// filter, so the refusal names no cell.
+	if reason, until, frozen := policy.Spec.FreezeAt(e.now()); frozen {
+		return nil, &RefusedError{
+			Err:    ErrFrozen,
+			Policy: policy.Name,
+			Freeze: &Freeze{Reason: reason, Until: until},
+		}
 	}
 
 	// Asking for a dark cell under a policy that forbids it is refused rather

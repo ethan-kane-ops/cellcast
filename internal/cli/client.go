@@ -100,9 +100,27 @@ type Refusal struct {
 	Message string         `json:"error"`
 	// Identity is present whenever the hub got as far as authenticating.
 	Identity *Identity `json:"identity,omitempty"`
+	// Freeze is present on a Frozen refusal.
+	Freeze *Freeze `json:"freeze,omitempty"`
+}
+
+// Freeze is the freeze window behind a Frozen refusal.
+type Freeze struct {
+	// Reason is the operator's reason, from the policy.
+	Reason string `json:"reason"`
+	// Until is when the freeze lifts.
+	Until time.Time `json:"until"`
+}
+
+// String renders the freeze for a build log.
+func (f *Freeze) String() string {
+	return fmt.Sprintf("frozen until %s: %s", f.Until.UTC().Format(time.RFC3339), f.Reason)
 }
 
 func (r *Refusal) Error() string {
+	if r.Reason == refusal.Frozen && r.Freeze != nil {
+		return fmt.Sprintf("%s: %s", r.Reason, r.Freeze)
+	}
 	// NoPolicy alone carries the subject, because NoPolicy alone is the
 	// refusal whose cause is the subject. Appending it to every refusal would
 	// put a long opaque string in front of somebody whose cell is merely

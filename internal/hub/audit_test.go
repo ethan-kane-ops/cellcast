@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -268,6 +269,53 @@ func TestARefusedPlacementRecordsWhatWasConsidered(t *testing.T) {
 	stale, _ := candidates[1].(map[string]any)
 	if stale["cell"] != "prod-euw1" || stale["stage"] != placement.StageCapacity {
 		t.Errorf("second candidate = %v, want prod-euw1 refused at the capacity stage", stale)
+	}
+}
+
+// TestAFrozenRefusalSaysWhyAndUntilWhen covers both readers of a freeze. The
+// caller gets the operator's reason and the time it lifts, which is what a
+// pipeline waiting it out needs; the trail gets the same, so "why was nothing
+// deployed on the 24th" has an answer.
+func TestAFrozenRefusalSaysWhyAndUntilWhen(t *testing.T) {
+	until := time.Date(2027, 1, 4, 0, 0, 0, 0, time.UTC)
+	refused := &placement.RefusedError{
+		Err:    placement.ErrFrozen,
+		Policy: "app-prod",
+		Freeze: &placement.Freeze{Reason: "holiday freeze", Until: until},
+	}
+	h, tr := auditedServer(t, &stubPlacer{err: refused}, &stubMinter{})
+
+	rec := post(t, h, `{"workload":"checkout-api","dryRun":true}`)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("POST = %d, want 403", rec.Code)
+	}
+
+	var body struct {
+		Reason string `json:"reason"`
+		Freeze *struct {
+			Reason string    `json:"reason"`
+			Until  time.Time `json:"until"`
+		} `json:"freeze"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decoding refusal: %v", err)
+	}
+	if body.Reason != "Frozen" {
+		t.Errorf("reason = %q, want Frozen", body.Reason)
+	}
+	if body.Freeze == nil || body.Freeze.Reason != "holiday freeze" || !body.Freeze.Until.Equal(until) {
+		t.Errorf("freeze = %+v, want holiday freeze until %s", body.Freeze, until)
+	}
+
+	got := only(t, tr.records(t), "placement")
+	if got["reason"] != "Frozen" || got["policy"] != "app-prod" {
+		t.Errorf("record = %v, want a Frozen refusal under app-prod", got)
+	}
+	if got["freeze_reason"] != "holiday freeze" {
+		t.Errorf("freeze_reason = %v, want the window's reason", got["freeze_reason"])
+	}
+	if got["frozen_until"] != until.Format(time.RFC3339) {
+		t.Errorf("frozen_until = %v, want %s", got["frozen_until"], until.Format(time.RFC3339))
 	}
 }
 

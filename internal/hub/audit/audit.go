@@ -156,6 +156,11 @@ type Record struct {
 	// same taxonomy the caller received, so an operator and a pipeline are
 	// reading the same word for the same event.
 	Reason refusal.Reason
+	// FreezeReason and FrozenUntil are the freeze window behind a Frozen
+	// refusal: the operator's reason from the policy, and when the freeze
+	// lifts. Empty on every other record.
+	FreezeReason string
+	FrozenUntil  time.Time
 	// Error is the internal detail behind a refusal, empty on success. It goes
 	// here and not to the caller: a minting failure names service accounts and
 	// namespaces inside the target cell.
@@ -265,8 +270,12 @@ func (r Record) attrs() []slog.Attr {
 	attrs = appendNonEmpty(attrs,
 		"token_sha256", r.TokenSHA256,
 		"reason", string(r.Reason),
-		"error", r.Error,
+		"freeze_reason", r.FreezeReason,
 	)
+	if !r.FrozenUntil.IsZero() {
+		attrs = append(attrs, slog.Time("frozen_until", r.FrozenUntil))
+	}
+	attrs = appendNonEmpty(attrs, "error", r.Error)
 	return attrs
 }
 
