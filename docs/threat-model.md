@@ -209,13 +209,15 @@ attacker's cluster. That is exfiltration of both workload and token.
 
 | Control | Status |
 | --- | --- |
-| Registration is a `Cluster` CRD write, gated by the hub cluster's own RBAC | Implemented |
+| Registration with `kubectl` is a `Cluster` CRD write, gated by the hub cluster's own RBAC | Implemented |
+| Registration and state changes over HTTP need the caller to be a configured registry admin, issuer and subject compared literally. The hub writes with its own ServiceAccount, so RBAC cannot see the caller; this list is the control. Empty by default, which refuses everyone | Implemented: `--registry-admin` (ADR-015) |
+| Every registration and state change over HTTP, and every refusal of one, is an audit record naming the caller | Implemented |
 | Creating a `Cluster` is an operator-level action, documented as privileged | Implemented in code, and stated under **Documented consequence** below |
 | Registration writes trust configuration only; a payload carrying a static token is rejected | Implemented |
 | Registration is refused outright if it carries a credential, rather than stripping the field | Implemented |
 | The `cellcast.io/` label namespace is reserved, so a registrant cannot forge a label a policy trusts | Implemented |
 | New cells are not scorable until an authenticated agent reports capacity | Implemented |
-| Registration and state transitions are visible in the API server audit log | Implemented |
+| Registration and state transitions are visible in the API server audit log | Implemented. A write over HTTP appears there as the hub's ServiceAccount; the hub's own trail names the caller |
 | State changes write `spec.state` only, so a stale read cannot revert an endpoint or label | Implemented |
 | Editing a `WorkloadPlacement` cannot move a workload past the filter | Implemented: an edited `cell` is preferred only when it is admitted, so `update` on `workloadplacements.cellcast.io` moves a workload between cells its policy already permits and grants no reach of its own |
 
@@ -229,7 +231,8 @@ allowlist of destinations, not on the registration path.
 
 **Documented consequence.** `create` on `clusters.cellcast.io` is equivalent to deploy access
 across every policy whose selector the new cluster's labels can match. Treat it as an administrative
-permission. The chart must not grant it to the same ServiceAccount that runs deploys, and the docs
+permission. A `--registry-admin` entry grants the same thing over HTTP, and `patch` (or a state
+change over HTTP) can drain any cell, so list only the pipelines that administer the fleet. The chart must not grant it to the same ServiceAccount that runs deploys, and the docs
 must say so where an operator will actually read it.
 
 ---

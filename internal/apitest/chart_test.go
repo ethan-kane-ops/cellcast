@@ -38,6 +38,8 @@ func TestTheChartsProduceManifestsTheAPIServerAccepts(t *testing.T) {
 			args: []string{
 				"--set", "hub.oidc.issuers[0].url=https://token.actions.githubusercontent.com",
 				"--set", "hub.oidc.issuers[0].provider=github",
+				"--set", "hub.registryAdmins[0].issuer=https://token.actions.githubusercontent.com",
+				"--set", "hub.registryAdmins[0].subject=repo:acme/platform:environment:fleet",
 				"--set", "networkPolicy.enabled=true",
 				"--set", "networkPolicy.allowedIngress[0].podSelector.matchLabels.app=ci",
 				"--set", "priorityClassName=system-cluster-critical",

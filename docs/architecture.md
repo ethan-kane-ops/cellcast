@@ -114,6 +114,7 @@ on that split, so a client never has to match on prose to find it.
 | [ADR-012](#adr-012-a-workload-stays-where-it-was-placed-and-the-record-lives-in-the-api-server) | Stickiness | The last cell per policy and workload, kept in a `WorkloadPlacement` and preferred while it stays eligible | Per-replica memory, a caller naming its previous cell, asking the spokes |
 | [ADR-013](#adr-013-the-api-graduates-to-v1beta1-and-v1alpha1-stays-served-with-the-same-schema) | API version | `v1beta1` served and stored; `v1alpha1` served beside it with the same schema, conversion `None` | A conversion webhook, going straight to `v1`, dropping `v1alpha1` at once |
 | [ADR-014](#adr-014-a-replica-relays-each-capacity-report-to-the-others) | Capacity across replicas | The replica an agent reached relays each report it accepts to the others, with the agent's own token, and each checks it again | A connection per heartbeat, the agent reporting to every replica, capacity in the API server |
+| [ADR-015](#adr-015-registry-writes-through-the-api-need-a-configured-admin) | Registry writes over HTTP | A hub-configured list of admin identities, issuer and subject, empty by default | Any authenticated caller, impersonating the caller to the API server, an admin policy CRD |
 
 ---
 
@@ -127,7 +128,9 @@ and `GET /api/v1/clusters` are a thin layer over it, so both `kubectl` and the H
 first-class interfaces to the same object.
 
 **Consequences.** Durability, RBAC, audit logging, admission control, watch semantics and optimistic
-concurrency all come from the API server rather than from code written here. Getting started is one
+concurrency all come from the API server rather than from code written here. RBAC holds for
+`kubectl` only: the HTTP write routes act as the hub's ServiceAccount, so they carry their own
+authorization (ADR-015). Getting started is one
 `helm install` with no StatefulSet, which is what makes the three-kind-cluster demo reproducible by
 anyone who clones the repo. The cost is a hard dependency on running in a Kubernetes cluster, which
 is acceptable: every deployment target this tool addresses is already Kubernetes.
@@ -767,6 +770,50 @@ topology.
 **Rejected: capacity in the API server.** Every replica would read the same numbers from its
 informer cache, at the price of writing every heartbeat of every cell to etcd. ADR-002 declined that
 for data that is worthless within minutes.
+
+### ADR-015: registry writes through the API need a configured admin
+
+**Status:** accepted.
+
+**Context.** `POST /api/v1/clusters` and `PATCH /api/v1/clusters/{name}/state` write the registry
+with the hub's own ServiceAccount, which the chart grants `create` and `patch` on
+`clusters.cellcast.io`. The API server's RBAC therefore sees the hub and never the caller. With
+authentication as the only check, any identity a trusted issuer vouches for could register a cell
+with attractive labels and draw real deploys and their credentials to it, or drain a cell that is
+serving (threat model T-04). With the GitHub issuer trusted, that is any workflow that asks for the
+hub's audience.
+
+**Decision.** The hub takes a list of registry admins, each an issuer and a subject
+(`--registry-admin issuer=subject`, repeatable; `hub.registryAdmins` in the chart). Both routes
+check the caller against it before reading the body and refuse anyone else with 403. The list is
+empty by default, so a hub authorizes nobody to write the registry over HTTP until an operator says
+who may, the same fail-closed default as the authenticator. Both halves are compared literally, as
+a cell's reporter identity is (ADR-009): a subject alone would let any trusted issuer mint a token
+naming it. Read routes are unchanged.
+
+Every refusal and every successful write is an audit record (`register`, `state-change`) carrying
+the caller's identity. The API server's audit log names the hub's ServiceAccount for these writes,
+so the hub's trail is the only record of who asked.
+
+**Consequences.** Registering with `kubectl apply`, which is what `cellcast cell add` prints, needs
+no entry: RBAC in the hub cluster governs it as before. A pipeline that drains a cell during an
+upgrade window needs its subject on the list, which is a hub restart to change. That cost is
+acceptable for a list that names a handful of operator pipelines and changes rarely.
+
+**Rejected: impersonating the caller to the API server.** The hub would need `impersonate` on users,
+a wider grant than the one it holds, and every caller's issuer and subject would need a mapping to
+a Kubernetes user and RoleBindings in the hub cluster. That is a second identity system to keep in
+step with the first.
+
+**Rejected: an admin policy CRD.** A resource the hub reads could be changed without a restart, and
+anyone with `create` on it could grant themselves registration. That moves the question to RBAC on
+a new kind without answering it, and adds a controller for a list that rarely changes. If the list
+needs to change without a restart, a CRD is the path, with `create` on it documented as T-04
+equivalent.
+
+**Rejected: matching on claims, as a `PlacementPolicy` does.** Claim matching is built for the
+many pipelines that deploy. The few that administer the fleet are named individually, and an exact
+subject leaves nothing to get wrong in a selector.
 
 ### Deployment
 

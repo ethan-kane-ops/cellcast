@@ -40,6 +40,7 @@ func TestEndToEndPipelineRegistersACluster(t *testing.T) {
 	cfg := hub.DefaultConfig()
 	cfg.Addr = freePort(t)
 	cfg.ProbeAddr = freePort(t)
+	cfg.RegistryAdmins = []hub.RegistryAdmin{{Issuer: iss.URL(), Subject: validClaims(iss)["sub"].(string)}}
 
 	srv, err := hub.NewServer(cfg, discardLogger(),
 		hub.WithAuthenticator(authn),
@@ -77,7 +78,16 @@ func TestEndToEndPipelineRegistersACluster(t *testing.T) {
 		}
 	})
 
-	t.Run("a valid pipeline token registers the cell", func(t *testing.T) {
+	t.Run("a valid token for a caller who is not an admin is forbidden", func(t *testing.T) {
+		claims := validClaims(iss)
+		claims["sub"] = "repo:example/other:ref:refs/heads/main"
+		resp := postCluster(t, api, iss.sign(t, claims), body)
+		if resp != http.StatusForbidden {
+			t.Errorf("POST from a non-admin = %d, want %d", resp, http.StatusForbidden)
+		}
+	})
+
+	t.Run("an admin's pipeline token registers the cell", func(t *testing.T) {
 		resp := postCluster(t, api, iss.sign(t, validClaims(iss)), body)
 		if resp != http.StatusCreated {
 			t.Fatalf("POST with a valid token = %d, want %d", resp, http.StatusCreated)

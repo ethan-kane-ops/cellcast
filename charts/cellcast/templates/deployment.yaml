@@ -105,6 +105,12 @@ spec:
             {{- end }}
             - --oidc-issuer={{ .url }}={{ .provider }}
             {{- end }}
+            {{- range .Values.hub.registryAdmins }}
+            {{- if or (not .issuer) (not .subject) }}
+            {{- fail "each hub.registryAdmins entry needs both an issuer and a subject" }}
+            {{- end }}
+            - {{ printf "--registry-admin=%s=%s" .issuer .subject | quote }}
+            {{- end }}
             {{- if .Values.hub.oidc.caConfigMap }}
             - --oidc-ca-file=/etc/cellcast/oidc-ca/{{ .Values.hub.oidc.caConfigMapKey }}
             {{- end }}

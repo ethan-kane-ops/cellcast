@@ -27,7 +27,7 @@ import (
 // find out: the manifests are correct, the rollout is stuck, and nothing in the
 // chart says why.
 var (
-	renderedFlag = regexp.MustCompile(`^\s*- (--[a-z0-9-]+)`)
+	renderedFlag = regexp.MustCompile(`^\s*- "?(--[a-z0-9-]+)`)
 	helpFlag     = regexp.MustCompile(`(--[a-z0-9-]+)`)
 )
 
@@ -138,6 +138,8 @@ func TestChartsPassOnlyFlagsTheBinariesAccept(t *testing.T) {
 			args: []string{
 				"--set", "hub.oidc.issuers[0].url=https://token.actions.githubusercontent.com",
 				"--set", "hub.oidc.issuers[0].provider=github",
+				"--set", "hub.registryAdmins[0].issuer=https://token.actions.githubusercontent.com",
+				"--set", "hub.registryAdmins[0].subject=repo:acme/platform:environment:fleet",
 				"--set", "observability.otlp.endpoint=http://otel-collector:4318",
 				"--set", "observability.otlp.headersSecret.name=otlp-headers",
 			},
@@ -199,6 +201,24 @@ func TestTheChartsReadOTLPHeadersFromASecret(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestTheHubChartGrantsNoRegistryAdminByDefault pins the chart to the hub's
+// fail-closed default, and checks an entry reaches the hub as one quoted
+// argument. A subject is the caller's string and may hold YAML syntax.
+func TestTheHubChartGrantsNoRegistryAdminByDefault(t *testing.T) {
+	if out := render(t, "cellcast"); strings.Contains(out, "--registry-admin") {
+		t.Error("the default render passes --registry-admin; the default must authorize nobody to write the registry")
+	}
+
+	out := render(t, "cellcast",
+		"--set", "hub.registryAdmins[0].issuer=https://token.actions.githubusercontent.com",
+		"--set", "hub.registryAdmins[0].subject=repo:acme/platform:environment:fleet",
+	)
+	want := `- "--registry-admin=https://token.actions.githubusercontent.com=repo:acme/platform:environment:fleet"`
+	if !strings.Contains(out, want) {
+		t.Errorf("the rendered hub chart has no %s", want)
 	}
 }
 

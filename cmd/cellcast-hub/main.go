@@ -52,7 +52,7 @@ func newRootCmd() *cobra.Command {
 	}
 	authCfg := oidc.DefaultConfig()
 	telCfg := telemetry.DefaultConfig()
-	var issuerFlags []string
+	var issuerFlags, adminFlags []string
 
 	cmd := &cobra.Command{
 		Use:   "cellcast-hub",
@@ -74,6 +74,13 @@ what a compromise of this process does and does not grant.`,
 					return err
 				}
 				authCfg.Issuers = append(authCfg.Issuers, issuer)
+			}
+			for _, raw := range adminFlags {
+				admin, err := hub.ParseRegistryAdmin(raw)
+				if err != nil {
+					return err
+				}
+				cfg.RegistryAdmins = append(cfg.RegistryAdmins, admin)
 			}
 			if err := mgrOpts.ValidateAgainst(cfg); err != nil {
 				return err
@@ -108,6 +115,7 @@ what a compromise of this process does and does not grant.`,
 	f.BoolVar(&mgrOpts.LeaderElection, "leader-election", mgrOpts.LeaderElection, "elect a leader for the reconciler path")
 	f.StringVar(&mgrOpts.LeaderElectionNamespace, "leader-election-namespace", mgrOpts.LeaderElectionNamespace, "namespace holding the leader election lease (defaults to --namespace)")
 	f.StringArrayVar(&issuerFlags, "oidc-issuer", nil, "trusted OIDC issuer as url=provider (repeatable), for example https://token.actions.githubusercontent.com=github")
+	f.StringArrayVar(&adminFlags, "registry-admin", nil, "caller allowed to register cells and change their state through the API, as issuer=subject (repeatable); none configured allows nobody")
 	f.StringVar(&authCfg.Audience, "oidc-audience", authCfg.Audience, "audience callers must request, identifying this cellcast instance")
 	f.DurationVar(&authCfg.ClockSkew, "oidc-clock-skew", authCfg.ClockSkew, "tolerance applied to token exp, nbf and iat")
 	f.DurationVar(&authCfg.RefreshInterval, "oidc-refresh-interval", authCfg.RefreshInterval, "how often issuer metadata is re-resolved")
@@ -164,6 +172,11 @@ func run(ctx context.Context, cfg hub.Config, mgrOpts hub.ManagerOptions, authCf
 		"version", version.Get().Version,
 		"namespace", cfg.Namespace,
 	)
+	if len(cfg.RegistryAdmins) == 0 {
+		// A valid posture rather than a fault: cells registered with kubectl
+		// need no admin here. Said once so a 403 on the API is not a mystery.
+		log.Info("no --registry-admin configured; registration and state changes through the API are refused")
+	}
 
 	// Before anything that could start a span, and flushed after the server has
 	// drained, so the last requests a replica served are exported rather than

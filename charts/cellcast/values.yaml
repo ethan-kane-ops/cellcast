@@ -118,6 +118,16 @@ hub:
     # -- Key inside that ConfigMap.
     caConfigMapKey: ca.crt
 
+  # -- Callers allowed to register cells and change their state through the
+  # API (`POST /api/v1/clusters`, `PATCH /api/v1/clusters/{name}/state`). The
+  # hub makes those writes with its own ServiceAccount, so this list, not
+  # Kubernetes RBAC, decides who may make them. Empty allows nobody; cells
+  # applied with kubectl need no entry. Each entry is `{issuer, subject}`,
+  # compared literally against the caller's token, for example:
+  # `- issuer: https://token.actions.githubusercontent.com`
+  # `  subject: repo:acme/platform:environment:fleet`
+  registryAdmins: []
+
   # -- Extra arguments appended to the hub command. Anything settable by flag
   # can be set here without waiting for the chart to grow a value for it.
   extraArgs: []
