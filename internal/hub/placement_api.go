@@ -343,7 +343,7 @@ func (s *Server) handlePlacement(w http.ResponseWriter, r *http.Request) {
 	rec.Provider = string(cluster.Spec.Provider)
 	rec.Env = cluster.Labels[broker.EnvLabel]
 
-	cred, ttl, err := s.minter.Mint(ctx, cluster, decision.TokenTTL, requested, id.Subject)
+	cred, ttl, err := s.minter.Mint(ctx, cluster, decision.TokenTTL, decision.MintAs, requested, id.Subject)
 	if err != nil {
 		// The detail goes to the operator's log, not to the caller: a minting
 		// failure names service accounts and namespaces in the target cell.
@@ -353,6 +353,14 @@ func (s *Server) handlePlacement(w http.ResponseWriter, r *http.Request) {
 			slog.String("subject", id.Subject),
 			slog.Any("error", err),
 		)
+		// The trust configuration changed between the decision and the mint.
+		// The same authorization refusal placement would have given, so a
+		// client does not retry what an operator has to fix (ADR-016).
+		if errors.Is(err, broker.ErrServiceAccountNotPermitted) {
+			refuse(http.StatusForbidden, refusal.ServiceAccountNotPermitted,
+				refusalMessage(refusal.ServiceAccountNotPermitted), err)
+			return
+		}
 		refuse(http.StatusServiceUnavailable, refusal.MintFailed, "could not mint a credential for the chosen cell", err)
 		return
 	}
@@ -469,6 +477,8 @@ func placementRefusal(err error) (int, refusal.Reason) {
 		return http.StatusForbidden, refusal.NoPolicy
 	case errors.Is(err, placement.ErrDarkNotPermitted):
 		return http.StatusForbidden, refusal.DarkNotPermitted
+	case errors.Is(err, placement.ErrServiceAccountNotPermitted):
+		return http.StatusForbidden, refusal.ServiceAccountNotPermitted
 	case errors.Is(err, placement.ErrNoPermittedCells):
 		// Not 503: retrying cannot fix a selector that matches nothing, and
 		// reporting it as unavailable would send a client into a backoff loop
@@ -494,6 +504,8 @@ func refusalMessage(reason refusal.Reason) string {
 		return "no placement policy permits this caller"
 	case refusal.DarkNotPermitted:
 		return "this caller may not target dark cells"
+	case refusal.ServiceAccountNotPermitted:
+		return "no permitted cell allows the service account the matching policy mints as"
 	case refusal.NoPermittedCells:
 		return "the matching policy permits no registered cell"
 	case refusal.NoEligibleCells:

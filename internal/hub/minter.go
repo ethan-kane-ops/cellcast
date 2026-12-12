@@ -51,6 +51,7 @@ type Minter interface {
 		ctx context.Context,
 		cluster *cellcastv1beta1.Cluster,
 		ttlPolicy *cellcastv1beta1.TokenTTLPolicy,
+		mintAs *cellcastv1beta1.ServiceAccountReference,
 		requested time.Duration,
 		subject string,
 	) (*broker.Credential, broker.Resolution, error)
