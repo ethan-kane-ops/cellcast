@@ -77,7 +77,17 @@ type ttlResponse struct {
 	Clamped   bool   `json:"clamped,omitempty"`
 }
 
-// placementResponse is the body of a successful placement.
+// freezeResponse is the freeze window behind a Frozen refusal.
+//
+// The caller's own policy's window, which is the one thing about a policy a
+// refused caller is told: without it a pipeline cannot tell a freeze that lifts
+// tonight from one that lasts a fortnight, and an operator's reason is written
+// to be read in a build log.
+type freezeResponse struct {
+	Reason string    `json:"reason"`
+	Until  time.Time `json:"until"`
+}
+
 // identityResponse is the caller's own identity, as the hub parsed it.
 //
 // Echoed back because the commonest authorization failure is a policy naming a
@@ -156,6 +166,7 @@ func (s *Server) handlePlacement(w http.ResponseWriter, r *http.Request) {
 	// refuse audits the refusal and then writes it. Every early return below
 	// goes through it, which is what makes "no refusal leaves the hub
 	// unrecorded" a property of the code rather than of remembering.
+	var freeze *freezeResponse
 	refuse := func(status int, reason refusal.Reason, msg string, cause error) {
 		rec.Outcome = audit.OutcomeRefused
 		rec.Reason = reason
@@ -171,7 +182,7 @@ func (s *Server) handlePlacement(w http.ResponseWriter, r *http.Request) {
 		if rec.Issuer != "" || rec.Subject != "" {
 			echo = &identityResponse{Issuer: rec.Issuer, Subject: rec.Subject, Claims: rec.Claims}
 		}
-		writeRefusal(w, status, reason, msg, echo)
+		writeRefusal(w, status, reason, msg, echo, freeze)
 	}
 
 	id, ok := IdentityFrom(ctx)
@@ -260,6 +271,10 @@ func (s *Server) handlePlacement(w http.ResponseWriter, r *http.Request) {
 		if errors.As(err, &refused) {
 			rec.Policy = refused.Policy
 			rec.Candidates = auditCandidates(refused.Candidates)
+			if refused.Freeze != nil {
+				rec.FreezeReason, rec.FrozenUntil = refused.Freeze.Reason, refused.Freeze.Until
+				freeze = &freezeResponse{Reason: refused.Freeze.Reason, Until: refused.Freeze.Until}
+			}
 		}
 		s.log.InfoContext(ctx, "placement refused",
 			slog.String("request_id", requestIDFrom(ctx)),
@@ -474,6 +489,11 @@ func placementRefusal(err error) (int, refusal.Reason) {
 		// reporting it as unavailable would send a client into a backoff loop
 		// waiting for an operator to edit a policy.
 		return http.StatusConflict, refusal.NoPermittedCells
+	case errors.Is(err, placement.ErrFrozen):
+		// 403 with the other policy refusals. It lifts on its own, unlike
+		// them, and the body says when; but until then the answer is no, and
+		// a 503 would read as the hub failing to decide.
+		return http.StatusForbidden, refusal.Frozen
 	case errors.Is(err, placement.ErrNoEligibleCells):
 		return http.StatusServiceUnavailable, refusal.NoEligibleCells
 	case errors.Is(err, placement.ErrCapacityUnknown):
@@ -496,6 +516,8 @@ func refusalMessage(reason refusal.Reason) string {
 		return "this caller may not target dark cells"
 	case refusal.NoPermittedCells:
 		return "the matching policy permits no registered cell"
+	case refusal.Frozen:
+		return "placement under the matching policy is frozen"
 	case refusal.NoEligibleCells:
 		return "no permitted cell is currently accepting placements"
 	case refusal.CapacityUnknown:
@@ -507,12 +529,13 @@ func refusalMessage(reason refusal.Reason) string {
 
 // writeRefusal writes a refusal carrying both a machine-readable reason and a
 // human one.
-func writeRefusal(w http.ResponseWriter, status int, reason refusal.Reason, msg string, id *identityResponse) {
+func writeRefusal(w http.ResponseWriter, status int, reason refusal.Reason, msg string, id *identityResponse, freeze *freezeResponse) {
 	body := struct {
 		Reason   string            `json:"reason"`
 		Error    string            `json:"error"`
 		Identity *identityResponse `json:"identity,omitempty"`
-	}{Reason: string(reason), Error: msg, Identity: id}
+		Freeze   *freezeResponse   `json:"freeze,omitempty"`
+	}{Reason: string(reason), Error: msg, Identity: id, Freeze: freeze}
 	writeJSON(w, status, body)
 }
 

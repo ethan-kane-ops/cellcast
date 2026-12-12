@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -50,9 +51,12 @@ const (
 // mislabelled selector into something `kubectl get placementpolicy` shows
 // before anyone deploys against it.
 //
-// It is reporting, not enforcement. Placement re-evaluates the selector at
-// decision time and never reads this status, so a stale condition cannot widen
-// what a caller may reach.
+// It also reports whether a freeze window is in force, requeuing at the next
+// window edge.
+//
+// It is reporting, not enforcement. Placement re-evaluates the selector and the
+// freeze windows at decision time and never reads this status, so a stale
+// condition cannot widen what a caller may reach.
 type PlacementPolicyReconciler struct {
 	Client client.Client
 	// TrustedIssuers is the hub's --oidc-issuer allowlist.
@@ -67,6 +71,9 @@ type PlacementPolicyReconciler struct {
 	// comparison that normalised here and not there would report a policy as
 	// fine while every token it should match is refused.
 	TrustedIssuers []string
+
+	// Now is the clock freeze windows are read against. Nil is the wall clock.
+	Now func() time.Time
 }
 
 // Reconcile publishes the policy's current match count.
@@ -119,13 +126,59 @@ func (r *PlacementPolicyReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 		ObservedGeneration: policy.Generation,
 	})
 
+	now := time.Now()
+	if r.Now != nil {
+		now = r.Now()
+	}
+	frozenStatus, frozenReason, frozenMessage := freezeCondition(&policy.Spec, now)
+	meta.SetStatusCondition(&policy.Status.Conditions, metav1.Condition{
+		Type:               cellcastv1beta1.PolicyConditionFrozen,
+		Status:             frozenStatus,
+		Reason:             frozenReason,
+		Message:            frozenMessage,
+		ObservedGeneration: policy.Generation,
+	})
+
+	// Nothing about the policy changes when a window opens or closes, so the
+	// controller wakes itself at the next edge. Returned on every path,
+	// including the one that writes nothing.
+	var result ctrl.Result
+	if next, ok := policy.Spec.NextFreezeBoundary(now); ok {
+		result.RequeueAfter = next.Sub(now)
+	}
+
 	if policyStatusEqual(before, &policy.Status) {
-		return ctrl.Result{}, nil
+		return result, nil
 	}
 	if err := r.Client.Status().Update(ctx, &policy); err != nil {
 		return ctrl.Result{}, fmt.Errorf("updating placement policy status: %w", err)
 	}
-	return ctrl.Result{}, nil
+	return result, nil
+}
+
+// freezeCondition reports whether a freeze window is in force.
+//
+// Reporting only. Placement reads the windows itself at decision time, so a
+// condition that lags a boundary cannot let a deploy through a freeze or hold
+// one back after it.
+func freezeCondition(spec *cellcastv1beta1.PlacementPolicySpec, now time.Time) (metav1.ConditionStatus, string, string) {
+	if reason, until, frozen := spec.FreezeAt(now); frozen {
+		return metav1.ConditionTrue, cellcastv1beta1.PolicyReasonFreezeActive,
+			fmt.Sprintf("placement is frozen until %s: %s", until.UTC().Format(time.RFC3339), reason)
+	}
+
+	var next *cellcastv1beta1.FreezeWindow
+	for i := range spec.FreezeWindows {
+		w := &spec.FreezeWindows[i]
+		if w.Start.After(now) && (next == nil || w.Start.Before(&next.Start)) {
+			next = w
+		}
+	}
+	if next == nil {
+		return metav1.ConditionFalse, cellcastv1beta1.PolicyReasonNoActiveFreeze, "no freeze window is in force or scheduled"
+	}
+	return metav1.ConditionFalse, cellcastv1beta1.PolicyReasonNoActiveFreeze,
+		fmt.Sprintf("no freeze window is in force; the next starts at %s: %s", next.Start.UTC().Format(time.RFC3339), next.Reason)
 }
 
 // issuerCondition reports whether the hub can verify tokens from every issuer

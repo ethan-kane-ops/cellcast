@@ -45,6 +45,8 @@ point cannot disagree with itself.
 
 `outcome` is `granted`, `refused` or `dry-run`. `reason` on a placement is the refusal taxonomy the
 caller received, so an operator and a pipeline are reading the same word for the same event.
+`reason="Frozen"` counts placements refused by a policy's freeze window, which is the number to
+read after a freeze to see how many deploys it held back.
 
 ### Four definitions that are not obvious
 

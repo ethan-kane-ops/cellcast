@@ -45,6 +45,15 @@ spec:
     # is applied.
     max: 30m
   allowDarkTargeting: false
+  # Every placement under this policy is refused with Frozen from start until
+  # end, and the refusal carries the reason and the end. Overlapping windows
+  # are one freeze. A window in the past, like this one, does nothing and can
+  # stay as a record. A freeze covers only the callers this policy governs; a
+  # caller a more specific policy matches is not frozen by it.
+  freezeWindows:
+    - start: "2026-11-26T00:00:00Z"
+      end: "2026-12-01T00:00:00Z"
+      reason: peak trading weekend, see CHG-0981
 ---
 # The reason DARK exists. A smoke test targets the new region by name before
 # anything routes to it, and only this policy permits that.

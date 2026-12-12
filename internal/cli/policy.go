@@ -111,6 +111,9 @@ func reportRefusal(w io.Writer, ref *Refusal, jsonOut bool) error {
 	if ref.Message != "" {
 		out.printf("  %s\n", ref.Message)
 	}
+	if ref.Freeze != nil {
+		out.printf("  %s\n", ref.Freeze)
+	}
 	writeIdentity(out, ref.Identity)
 
 	if ref.Reason == refusal.NoPolicy {

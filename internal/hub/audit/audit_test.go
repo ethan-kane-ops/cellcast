@@ -180,6 +180,8 @@ func TestRecordHasNoFieldThatCouldHoldAToken(t *testing.T) {
 		"ExpiresAt":      {"expires_at", "a timestamp", true},
 		"TokenSHA256":    {"token_sha256", "a digest, produced only by HashToken", false},
 		"Reason":         {"reason", "a refusal code", true},
+		"FreezeReason":   {"freeze_reason", "operator-written text from a PlacementPolicy freeze window", true},
+		"FrozenUntil":    {"frozen_until", "a timestamp", true},
 		"Error":          {"error", "an internal error string from the hub, never a response body", false},
 	}
 

@@ -101,7 +101,7 @@
     },
     {
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "description": "Why placements were refused. NoPolicy and DarkNotPermitted are authorization refusals that no client fallback may answer; NoEligibleCells and CapacityUnknown are fleet conditions that one may (ADR-006).",
+      "description": "Why placements were refused. NoPolicy, DarkNotPermitted and Frozen are policy refusals that no client fallback may answer; NoEligibleCells and CapacityUnknown are fleet conditions that one may (ADR-006).",
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "palette-classic" },

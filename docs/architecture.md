@@ -91,7 +91,8 @@ debug build. `--dry-run` runs 1 through 4 and stops before 5.
 
 A refusal carries a machine-readable `reason` alongside its message, and the status code separates
 refusals a caller must not retry from ones that may clear on their own. `NoPolicy` and
-`DarkNotPermitted` are 403 and never become a yes. `NoPermittedCells` is 409, because retrying cannot
+`DarkNotPermitted` are 403 and never become a yes. `Frozen` is 403 as well: it lifts on its own, and
+the body says when, but until then the answer is no. `NoPermittedCells` is 409, because retrying cannot
 fix a selector that matches nothing. `NoEligibleCells` and `CapacityUnknown` are 503, because a
 draining cell comes back and an agent starts reporting again. The client's fallback stance is built
 on that split, so a client never has to match on prose to find it.
@@ -114,6 +115,7 @@ on that split, so a client never has to match on prose to find it.
 | [ADR-012](#adr-012-a-workload-stays-where-it-was-placed-and-the-record-lives-in-the-api-server) | Stickiness | The last cell per policy and workload, kept in a `WorkloadPlacement` and preferred while it stays eligible | Per-replica memory, a caller naming its previous cell, asking the spokes |
 | [ADR-013](#adr-013-the-api-graduates-to-v1beta1-and-v1alpha1-stays-served-with-the-same-schema) | API version | `v1beta1` served and stored; `v1alpha1` served beside it with the same schema, conversion `None` | A conversion webhook, going straight to `v1`, dropping `v1alpha1` at once |
 | [ADR-014](#adr-014-a-replica-relays-each-capacity-report-to-the-others) | Capacity across replicas | The replica an agent reached relays each report it accepts to the others, with the agent's own token, and each checks it again | A connection per heartbeat, the agent reporting to every replica, capacity in the API server |
+| [ADR-018](#adr-018-a-deploy-freeze-is-a-policy-window-and-a-refusal) | Deploy freezes | Absolute time windows on `PlacementPolicy`, refused as `Frozen` with the reason and the end | Draining every cell, a cron schedule, a hub-wide freeze flag |
 
 ---
 
@@ -354,6 +356,7 @@ both the hub and the client so the two cannot drift apart:
 | Refusal | Status | May a stance answer it |
 | --- | --- | --- |
 | `NoPolicy`, `DarkNotPermitted`, `NoPermittedCells` | 403, 409 | No. Authorization. A flag must not be a way around policy |
+| `Frozen` | 403 | No. An operator froze deploys under this policy, and a flag must not be a way around that either |
 | `InvalidRequest` | 400 | No. A fallback would hide the typo and deploy anyway |
 | `NoEligibleCells`, `CapacityUnknown` | 503 | Yes. The caller is permitted and the hub cannot rank |
 | `PlacementUnavailable` | 503 | Yes. The hub is up and cannot decide |
@@ -768,6 +771,47 @@ topology.
 informer cache, at the price of writing every heartbeat of every cell to etcd. ADR-002 declined that
 for data that is worthless within minutes.
 
+### ADR-018: a deploy freeze is a policy window, and a refusal
+
+**Status:** accepted
+
+**Context.** Platform teams stop deploys over a release, a holiday or an incident. The only lever was
+draining cells, which stops every policy at once, says nothing about why, and has to be undone by
+hand at the right moment.
+
+**Decision.** `PlacementPolicy.spec.freezeWindows` lists windows, each an absolute `start`, an `end`
+and a `reason`. While one is in force every placement under that policy is refused with `Frozen`,
+including a dark-targeted one. The refusal carries the window's reason and the time the freeze
+lifts, and so does the audit record. The policy's `Frozen` condition reports the same, and the
+controller requeues at the next window edge so the condition moves without an edit.
+
+**`Frozen` is on the closed side of the ADR-006 line**, with `NoPolicy`, so `--on-unavailable` never answers it. A fallback that could would make every freeze
+optional for any pipeline that passed a flag.
+
+**Windows are half-open and merged.** Frozen from the instant `start` is reached, open again at the
+instant `end` is. Windows that overlap or meet are one freeze, and the time reported is where the
+whole run ends: telling a pipeline to retry at the end of the first window would send it into the
+second.
+
+**Placement reads the windows at decision time** against the hub's clock, never the condition. A
+condition that lags a boundary cannot let a deploy through or hold one back.
+
+**Consequences.** A freeze applies to the policy that governs the caller, and only that one. A more
+specific policy carving an exception out of a frozen general one is not frozen by it (ADR-005), so a
+freeze meant to cover a team has to be written on each policy that team's callers match. The reason
+is returned to the refused caller: it is operator text about the caller's own policy, and it is
+written to be read in a build log.
+
+**Rejected: draining every cell.** It stops every policy, records no reason, and has to be undone by
+hand. Draining stays the tool for a cell's own maintenance (ADR-008).
+
+**Rejected: a cron schedule.** Freezes are announced as dates, rarely recur exactly, and a cron
+expression with a duration is one more thing to read wrong at the edge. Absolute times are what a
+change calendar already holds.
+
+**Rejected: a hub-wide flag.** A freeze changed by restarting the hub is not reviewable in a pull
+request, and it could not exempt the break-glass policy an incident needs.
+
 ### Deployment
 
 Two charts, not one: `charts/cellcast` installs the hub into the hub cluster and
@@ -794,7 +838,8 @@ Registration writes trust configuration only. A registration payload carrying a 
 token is rejected, which is the invariant that keeps ADR-004 true.
 
 **`PlacementPolicy`** maps authenticated caller claims to a permitted label selector, a scoring
-strategy, TTL bounds, and whether a workload stays where it was last placed.
+strategy, TTL bounds, whether a workload stays where it was last placed, and the windows during which
+placement under it is frozen (ADR-018).
 
 **`TrustConfig`** is how the hub reaches one cell to mint: which service account, in which namespace,
 through which credential source. A reference, never inline material (T-08).

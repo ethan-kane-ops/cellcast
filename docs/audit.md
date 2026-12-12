@@ -83,6 +83,11 @@ kubectl -n cellcast-system logs deploy/cellcast-hub \
   | jq -c 'select(.msg == "audit" and .event == "mint" and .previous_cell != null and .previous_cell != .cell)'
 ```
 
+`freeze_reason` and `frozen_until` appear only on a placement refused with `Frozen`: the reason the
+operator wrote on the policy's [freeze window](placement-policy.md#freezewindows), and when the
+freeze lifts. The record has no `cell` or `candidates`, because a freeze refuses before any cell is
+considered.
+
 ## Token material
 
 **No record holds a token, or any prefix of one.** `token_sha256` is a SHA-256 digest of the whole

@@ -18,6 +18,9 @@ func TestOptimisationClassifiesEveryReason(t *testing.T) {
 		refusal.NoPolicy:         false,
 		refusal.DarkNotPermitted: false,
 		refusal.NoPermittedCells: false,
+		// A freeze is an operator saying no for now. A fallback answering it
+		// would make every freeze advisory to any pipeline passing a flag.
+		refusal.Frozen: false,
 
 		// The caller sent something wrong. A fallback would hide the typo and
 		// deploy anyway.

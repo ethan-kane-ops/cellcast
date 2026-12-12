@@ -106,6 +106,20 @@ func TestPolicyTestReportsAnAdmittedCaller(t *testing.T) {
 	}
 }
 
+func TestPolicyTestReportsAFreeze(t *testing.T) {
+	srv := hubStub(t, http.StatusForbidden, frozenBody())
+	out, err := runPolicyTestCmd(t, srv.URL)
+
+	if err == nil {
+		t.Error("a frozen policy exited zero")
+	}
+	for _, want := range []string{"refused: Frozen", "frozen until 2027-01-04T00:00:00Z", "holiday freeze"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output does not contain %q:\n%s", want, out)
+		}
+	}
+}
+
 func TestPolicyTestNeverMints(t *testing.T) {
 	// It is run repeatedly while a policy is being edited. Minting on each run
 	// would fill the audit trail with deploys that never happened, and hand out
