@@ -67,7 +67,8 @@ questions asked of it.
 
 `namespace` and `service_account` are the blast radius of the token this record describes: they are
 what the credential can act as, and the only reason the record is worth keeping after the credential
-has expired.
+has expired. They are the account the token was issued for, which is the policy's `mintAs` when it
+names one and the cell's `TrustConfig` default otherwise.
 
 `confidence` says how much of the permitted fleet the hub could see when it decided. `degraded`
 means at least one permitted cell was excluded because its capacity was stale, so the chosen cell is

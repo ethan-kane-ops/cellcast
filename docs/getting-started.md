@@ -79,7 +79,9 @@ The command leaves two things to you, and says so on stderr.
 **The Secret holding the hub's credential for the cell.** cellcast does not put
 credential material on stdout, so the Secret goes straight from a file to the
 API server. Use a kubeconfig that can create tokens for `deployer` in `apps` and
-nothing more, not an administrative one:
+nothing more, not an administrative one. If the `TrustConfig` later lists more
+accounts in `allowedServiceAccounts`, that kubeconfig needs exactly those added
+([Token brokering](token-brokering.md)):
 
 ```bash
 kubectl -n cellcast-system create secret generic prod-euw1-kubeconfig \

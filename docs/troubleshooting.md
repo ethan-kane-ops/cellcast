@@ -20,6 +20,7 @@ NoPolicy
 | `NoEligibleCells` | Every permitted cell is `DRAINING`, or `DARK` without `--dark` | The cells' `spec.state` |
 | `CapacityUnknown` | Every permitted, eligible cell has stale or missing capacity | The agents |
 | `DarkNotPermitted` | `--dark` under a policy with `allowDarkTargeting: false` | The policy |
+| `ServiceAccountNotPermitted` | The policy's `mintAs` names a service account no permitted cell's `TrustConfig` lists | The policy's `ServiceAccountPermitted` condition, then `allowedServiceAccounts` on the cells' `TrustConfig`s |
 | `PlacementUnavailable` | The hub is running but cannot decide yet | Usually a replica still warming up. Retry |
 | `RateLimited` | This caller asked for more placements than its share | A retry loop in the pipeline. `Retry-After` says when to ask again |
 | `MintUnavailable` / `MintFailed` | The decision was made and the credential was not | The cell's `TrustConfig` |

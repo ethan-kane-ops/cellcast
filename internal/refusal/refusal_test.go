@@ -15,9 +15,10 @@ func TestOptimisationClassifiesEveryReason(t *testing.T) {
 	want := map[refusal.Reason]bool{
 		// Authorization. A fallback here would let a flag override the policy
 		// engine.
-		refusal.NoPolicy:         false,
-		refusal.DarkNotPermitted: false,
-		refusal.NoPermittedCells: false,
+		refusal.NoPolicy:                   false,
+		refusal.DarkNotPermitted:           false,
+		refusal.NoPermittedCells:           false,
+		refusal.ServiceAccountNotPermitted: false,
 
 		// The caller sent something wrong. A fallback would hide the typo and
 		// deploy anyway.

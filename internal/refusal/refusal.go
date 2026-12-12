@@ -22,6 +22,11 @@ const (
 	// that does not allow it.
 	DarkNotPermitted Reason = "DarkNotPermitted"
 
+	// ServiceAccountNotPermitted means the matching policy names a service
+	// account to mint as, and no permitted cell's trust configuration lists
+	// it. The cell's owner has not agreed to hand that identity out.
+	ServiceAccountNotPermitted Reason = "ServiceAccountNotPermitted"
+
 	// NoPermittedCells means the matching policy's selector permits no
 	// registered cell.
 	NoPermittedCells Reason = "NoPermittedCells"
@@ -67,7 +72,7 @@ const (
 // necessarily the right one.
 func All() []Reason {
 	return []Reason{
-		NoPolicy, DarkNotPermitted, NoPermittedCells, InvalidRequest,
+		NoPolicy, DarkNotPermitted, ServiceAccountNotPermitted, NoPermittedCells, InvalidRequest,
 		NoEligibleCells, CapacityUnknown, PlacementUnavailable, RateLimited,
 		MintUnavailable, MintFailed, Unknown,
 	}

@@ -53,6 +53,7 @@ type stubMinter struct {
 	gotTTL      time.Duration
 	gotSubject  string
 	gotPolicy   *cellcastv1beta1.TokenTTLPolicy
+	gotMintAs   *cellcastv1beta1.ServiceAccountReference
 	resolution  broker.Resolution
 	calledTimes int
 }
@@ -61,11 +62,12 @@ func (m *stubMinter) Mint(
 	_ context.Context,
 	cluster *cellcastv1beta1.Cluster,
 	ttlPolicy *cellcastv1beta1.TokenTTLPolicy,
+	mintAs *cellcastv1beta1.ServiceAccountReference,
 	requested time.Duration,
 	subject string,
 ) (*broker.Credential, broker.Resolution, error) {
 	m.calledTimes++
-	m.gotTTL, m.gotSubject, m.gotPolicy = requested, subject, ttlPolicy
+	m.gotTTL, m.gotSubject, m.gotPolicy, m.gotMintAs = requested, subject, ttlPolicy, mintAs
 	if m.err != nil {
 		return nil, broker.Resolution{}, m.err
 	}
@@ -73,13 +75,17 @@ func (m *stubMinter) Mint(
 	if res.Granted == 0 {
 		res = broker.Resolution{Granted: 10 * time.Minute, Default: 10 * time.Minute, Max: 15 * time.Minute}
 	}
+	sa := cellcastv1beta1.ServiceAccountReference{Namespace: "apps", Name: "deployer"}
+	if mintAs != nil {
+		sa = *mintAs
+	}
 	return &broker.Credential{
 		Token:          mintedToken,
 		ExpiresAt:      time.Now().Add(res.Granted),
 		Server:         cluster.Spec.Endpoint,
 		CABundle:       []byte("ca"),
-		Namespace:      "apps",
-		ServiceAccount: "deployer",
+		Namespace:      sa.Namespace,
+		ServiceAccount: sa.Name,
 	}, res, nil
 }
 
@@ -262,6 +268,7 @@ func TestPlacementRefusals(t *testing.T) {
 	}{
 		{"no policy matches", placement.ErrNoPolicy, http.StatusForbidden, refusal.NoPolicy},
 		{"dark targeting refused", placement.ErrDarkNotPermitted, http.StatusForbidden, refusal.DarkNotPermitted},
+		{"no cell lists the policy's account", placement.ErrServiceAccountNotPermitted, http.StatusForbidden, refusal.ServiceAccountNotPermitted},
 		{"policy permits nothing", placement.ErrNoPermittedCells, http.StatusConflict, refusal.NoPermittedCells},
 		{"everything is draining", placement.ErrNoEligibleCells, http.StatusServiceUnavailable, refusal.NoEligibleCells},
 		{"capacity is unknown", placement.ErrCapacityUnknown, http.StatusServiceUnavailable, refusal.CapacityUnknown},
@@ -289,7 +296,7 @@ func TestPlacementRefusals(t *testing.T) {
 // told to wait and try again, and a fleet-wide capacity blackout must not look
 // permanent.
 func TestAuthorizationRefusalsAreNotRetryable(t *testing.T) {
-	permanent := []error{placement.ErrNoPolicy, placement.ErrDarkNotPermitted, placement.ErrNoPermittedCells}
+	permanent := []error{placement.ErrNoPolicy, placement.ErrDarkNotPermitted, placement.ErrNoPermittedCells, placement.ErrServiceAccountNotPermitted}
 	transient := []error{placement.ErrNoEligibleCells, placement.ErrCapacityUnknown}
 
 	for _, err := range permanent {

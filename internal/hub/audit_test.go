@@ -17,7 +17,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	cellcastv1beta1 "github.com/ethan-kane-ops/cellcast/api/v1beta1"
 	"github.com/ethan-kane-ops/cellcast/internal/hub/audit"
+	"github.com/ethan-kane-ops/cellcast/internal/hub/broker"
 	"github.com/ethan-kane-ops/cellcast/internal/hub/placement"
 	"github.com/ethan-kane-ops/cellcast/internal/refusal"
 )
@@ -141,6 +143,49 @@ func TestAFullMintIsAuditedWithNoTokenMaterial(t *testing.T) {
 	}
 	if _, ok := minted["candidates"]; ok {
 		t.Error("the mint record repeats the candidate table")
+	}
+}
+
+// TestTheMintRecordNamesThePolicysServiceAccount covers ADR-016 at the HTTP
+// boundary: the account the authorising policy named is the one handed to the
+// broker, and the one the audit trail says the credential acts as.
+func TestTheMintRecordNamesThePolicysServiceAccount(t *testing.T) {
+	d := testDecision()
+	d.MintAs = &cellcastv1beta1.ServiceAccountReference{Namespace: "batch", Name: "runner"}
+	minter := &stubMinter{}
+	h, tr := auditedServer(t, &stubPlacer{decision: d}, minter, registeredCell("prod-euw1"))
+
+	rec := post(t, h, `{"workload":"checkout-api"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST = %d (%s), want 200", rec.Code, rec.Body)
+	}
+	if minter.gotMintAs == nil || *minter.gotMintAs != *d.MintAs {
+		t.Fatalf("minter received %+v, want the decision's batch/runner", minter.gotMintAs)
+	}
+	minted := only(t, tr.records(t), "mint")
+	if minted["namespace"] != "batch" || minted["service_account"] != "runner" {
+		t.Errorf("mint record scope = %v/%v, want batch/runner", minted["namespace"], minted["service_account"])
+	}
+}
+
+// TestAMintRefusedForAnUnlistedAccountIsAnAuthorizationRefusal covers a
+// TrustConfig edited between placement and mint. The broker's refusal is the
+// same authorization refusal placement would have given, not a MintFailed a
+// client might retry.
+func TestAMintRefusedForAnUnlistedAccountIsAnAuthorizationRefusal(t *testing.T) {
+	minter := &stubMinter{err: fmt.Errorf("minting for cell prod-euw1: %w", broker.ErrServiceAccountNotPermitted)}
+	h, tr := auditedServer(t, &stubPlacer{decision: testDecision()}, minter, registeredCell("prod-euw1"))
+
+	rec := post(t, h, `{"workload":"checkout-api"}`)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("POST = %d (%s), want 403", rec.Code, rec.Body)
+	}
+	if got := refusal.Reason(decodeRefusal(t, rec.Body.Bytes()).Reason); got != refusal.ServiceAccountNotPermitted {
+		t.Errorf("reason = %q, want %q", got, refusal.ServiceAccountNotPermitted)
+	}
+	minted := only(t, tr.records(t), "mint")
+	if minted["outcome"] != "refused" || minted["reason"] != string(refusal.ServiceAccountNotPermitted) {
+		t.Errorf("mint record = %v/%v, want refused/%s", minted["outcome"], minted["reason"], refusal.ServiceAccountNotPermitted)
 	}
 }
 
