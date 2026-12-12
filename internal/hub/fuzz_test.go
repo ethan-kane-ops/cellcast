@@ -141,7 +141,13 @@ func FuzzClusterRegistration(f *testing.F) {
 			t.Fatalf("NewScheme() = %v, want nil", err)
 		}
 		k8s := fake.NewClientBuilder().WithScheme(scheme).Build()
-		srv := testServer(t, WithClusterClient(k8s))
+		// The caller is an admin, so every body reaches the decoder rather
+		// than stopping at the authorization check.
+		cfg := DefaultConfig()
+		cfg.RegistryAdmins = []RegistryAdmin{{
+			Issuer: "https://token.actions.githubusercontent.com", Subject: "repo:acme/app:ref:refs/heads/main",
+		}}
+		srv := testServerWithConfig(t, cfg, WithClusterClient(k8s))
 
 		status, out := fuzzRequest(t, srv.handleRegisterCluster, http.MethodPost, "/api/v1/clusters", body)
 

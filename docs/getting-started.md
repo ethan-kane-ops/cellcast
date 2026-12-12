@@ -50,6 +50,20 @@ who is asking, and it is not a working install.
     The bundle is added to the system roots rather than replacing them, so a
     public issuer configured alongside an internal one keeps working.
 
+Registering a cell or changing its state through the hub's API
+(`POST /api/v1/clusters`, `PATCH /api/v1/clusters/{name}/state`) is refused
+with 403 until the caller is listed in `hub.registryAdmins`, by issuer and
+subject. The hub makes those writes as its own ServiceAccount, so Kubernetes
+RBAC cannot tell callers apart and this list does it instead. Enrolling with
+`kubectl`, as below, needs no entry. A pipeline that drains cells during an
+upgrade window does:
+
+```bash
+helm upgrade cellcast ... \
+  --set hub.registryAdmins[0].issuer=https://token.actions.githubusercontent.com \
+  --set hub.registryAdmins[0].subject=repo:acme/platform:environment:fleet
+```
+
 A complete worked fleet, four cells and three policies, is in
 [examples/](https://github.com/ethan-kane-ops/cellcast/tree/main/examples). The
 rest of this page builds one of those objects at a time.

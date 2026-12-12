@@ -13,6 +13,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	cellcastv1beta1 "github.com/ethan-kane-ops/cellcast/api/v1beta1"
+	"github.com/ethan-kane-ops/cellcast/internal/hub/audit"
 )
 
 // maxStateChangeBytes bounds a state change payload. The body is one short
@@ -54,12 +55,15 @@ func (sc *stateChange) validate() (cellcastv1beta1.ClusterState, error) {
 // caller and never retained by the hub (docs/architecture.md ADR-006), so a
 // state change affects the next decision and no earlier one.
 func (s *Server) handleSetClusterState(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if !s.authorizeRegistryWrite(w, r, audit.EventStateChange, name) {
+		return
+	}
 	if s.k8s == nil {
 		writeError(w, http.StatusServiceUnavailable, "registry unavailable")
 		return
 	}
 
-	name := r.PathValue("name")
 	desired, err := decodeStateChange(w, r)
 	if err != nil {
 		s.log.WarnContext(r.Context(), "cluster state change rejected",
@@ -104,6 +108,7 @@ func (s *Server) handleSetClusterState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.recordRegistryWrite(r.Context(), audit.EventStateChange, audit.OutcomeGranted, name)
 	s.log.InfoContext(r.Context(), "cluster state changed",
 		slog.String("request_id", requestIDFrom(r.Context())),
 		slog.String("cluster", name),

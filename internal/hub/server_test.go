@@ -16,12 +16,17 @@ import (
 
 func testServer(t *testing.T, opts ...Option) *Server {
 	t.Helper()
+	return testServerWithConfig(t, DefaultConfig(), opts...)
+}
+
+func testServerWithConfig(t *testing.T, cfg Config, opts ...Option) *Server {
+	t.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	// Prepended, so a test that wants to read the trail can override it. The
 	// default auditor writes to stdout, which is right for a deployed hub and
 	// wrong for a test suite.
 	opts = append([]Option{WithAuditor(audit.New(log, nil))}, opts...)
-	srv, err := NewServer(DefaultConfig(), log, opts...)
+	srv, err := NewServer(cfg, log, opts...)
 	if err != nil {
 		t.Fatalf("NewServer() = %v, want nil", err)
 	}

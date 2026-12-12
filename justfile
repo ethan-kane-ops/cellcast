@@ -700,7 +700,9 @@ chart-lint:
         --set metrics.prometheusRule.enabled=true \
         --set networkPolicy.enabled=true \
         --set hub.oidc.issuers[0].url=https://token.actions.githubusercontent.com \
-        --set hub.oidc.issuers[0].provider=github > /dev/null
+        --set hub.oidc.issuers[0].provider=github \
+        --set hub.registryAdmins[0].issuer=https://token.actions.githubusercontent.com \
+        --set hub.registryAdmins[0].subject=repo:acme/platform:environment:fleet > /dev/null
     helm template cellcast-agent charts/cellcast-agent \
         --set cellName=prod-euw1 \
         --set hub.endpoint=https://hub.example.test \
