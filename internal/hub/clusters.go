@@ -20,6 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	cellcastv1beta1 "github.com/ethan-kane-ops/cellcast/api/v1beta1"
+	"github.com/ethan-kane-ops/cellcast/internal/hub/audit"
 )
 
 // maxRegistrationBytes bounds a registration payload. A CA bundle is the only
@@ -371,12 +372,16 @@ func stateSince(cl *cellcastv1beta1.Cluster) *time.Time {
 // handleRegisterCluster serves POST /api/v1/clusters.
 //
 // Registering a cell is a privileged action: whoever can do it can point
-// cellcast at an endpoint they control and attract real deploys to it. The
-// authoritative control is RBAC on the hub's own service account, not this
-// handler (docs/threat-model.md T-04). The endpoint is not probed
-// for reachability, because doing so would make the hub issue outbound requests
-// to a URL the caller chose.
+// cellcast at an endpoint they control and attract real deploys to it. The hub
+// writes with its own ServiceAccount, so the API server's RBAC sees the hub and
+// not the caller; the control on this route is the registry admin list
+// (docs/threat-model.md T-04). The endpoint is not probed for reachability,
+// because doing so would make the hub issue outbound requests to a URL the
+// caller chose.
 func (s *Server) handleRegisterCluster(w http.ResponseWriter, r *http.Request) {
+	if !s.authorizeRegistryWrite(w, r, audit.EventRegister, "") {
+		return
+	}
 	if s.k8s == nil {
 		writeError(w, http.StatusServiceUnavailable, "registry unavailable")
 		return
@@ -412,6 +417,7 @@ func (s *Server) handleRegisterCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.recordRegistryWrite(r.Context(), audit.EventRegister, audit.OutcomeGranted, cl.Name)
 	s.log.InfoContext(r.Context(), "cluster registered",
 		slog.String("request_id", requestIDFrom(r.Context())),
 		slog.String("cluster", cl.Name),

@@ -99,6 +99,17 @@
             "httpTimeout": { "$ref": "#/definitions/duration" }
           }
         },
+        "registryAdmins": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "issuer": { "type": "string", "minLength": 1 },
+              "subject": { "type": "string", "minLength": 1 }
+            },
+            "required": ["issuer", "subject"]
+          }
+        },
         "extraArgs": { "type": "array", "items": { "type": "string" } }
       }
     },
