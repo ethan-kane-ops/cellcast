@@ -1,7 +1,8 @@
 # Audit trail
 
-Every placement decision and every issued credential is recorded. What a record holds, where it goes,
-and how to answer a security review's questions from it.
+Every placement decision, every issued credential and every registry write made through the API is
+recorded. What a record holds, where it goes, and how to answer a security review's questions from
+it.
 
 ## Where records go
 
@@ -20,21 +21,29 @@ kubectl -n cellcast-system logs deploy/cellcast-hub | jq -c 'select(.msg == "aud
 The trail is **not** levelled by `--log-level`. A hub started with `--log-level=error` still emits
 every record: a verbosity flag must not be able to silence it.
 
-## The two records
+## The records
 
-One request produces up to two records, tied together by `request_id`, which is also the
+A placement request produces up to two records, tied together by `request_id`, which is also the
 `X-Request-Id` the caller was handed and the id on the hub's ordinary request log line.
 
 | `event` | Written when | `outcome` |
 | --- | --- | --- |
 | `placement` | the hub decided which cell the caller may reach, or refused to | `granted`, `dry-run`, `refused` |
 | `mint` | the hub issued a credential for that cell, or failed to | `granted`, `refused` |
+| `register` | a caller registered a cell through `POST /api/v1/clusters`, or was refused because it is not a registry admin | `granted`, `refused` |
+| `state-change` | a caller set a cell's state through `PATCH /api/v1/clusters/{name}/state`, or was refused because it is not a registry admin | `granted`, `refused` |
 
-They are separate because either can happen without the other. A dry run places and never mints. A
-mint can fail against a cell that placement legitimately chose, and that is a fault in the cell
-rather than in the request.
+Placement and mint are separate because either can happen without the other. A dry run places and
+never mints. A mint can fail against a cell that placement legitimately chose, and that is a fault in
+the cell rather than in the request.
 
-A refusal is recorded with the same fields as a success, including the candidate table showing every
+The two registry records exist because the hub makes those writes with its own ServiceAccount. The
+API server's audit log names the hub, so this trail is the only place that says which caller asked.
+A refusal carries `error` and no `reason`: the 403 is not a placement refusal and has no code in
+that contract. `cell` is the cell named in the path, or the cell registered; a refused registration
+has none, because the body of a caller who may not write is never read.
+
+A placement refusal is recorded with the same fields as a success, including the candidate table showing every
 registered cell and which filter stage rejected it. A trail holding only what worked answers half the
 questions asked of it.
 
