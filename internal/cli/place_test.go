@@ -252,6 +252,33 @@ func TestRefusalsSurfaceTheReason(t *testing.T) {
 	}
 }
 
+// frozenBody is the hub's answer during a freeze window.
+func frozenBody() map[string]any {
+	return map[string]any{
+		"reason": "Frozen",
+		"error":  "placement under the matching policy is frozen",
+		"freeze": map[string]any{"reason": "holiday freeze", "until": "2027-01-04T00:00:00Z"},
+	}
+}
+
+// TestDryRunReportsAFreeze is the pipeline's view of a freeze. A refusal that
+// said only Frozen would leave the person reading the log to find the policy
+// and work out when it lifts; the hub already said both.
+func TestDryRunReportsAFreeze(t *testing.T) {
+	srv := hubStub(t, http.StatusForbidden, frozenBody())
+
+	_, err := run(t, srv.URL, "--workload", "checkout-api", "--dry-run")
+	var ref *Refusal
+	if !errors.As(err, &ref) || ref.Reason != refusal.Frozen {
+		t.Fatalf("place --dry-run = %v, want a Frozen refusal", err)
+	}
+	for _, want := range []string{"Frozen", "holiday freeze", "2027-01-04T00:00:00Z"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error = %q, want it to mention %q", err, want)
+		}
+	}
+}
+
 func TestTokenSources(t *testing.T) {
 	t.Run("the environment supplies it", func(t *testing.T) {
 		t.Setenv(tokenEnv, "from-env")
@@ -435,6 +462,7 @@ func TestAuthorizationRefusalIsNeverAnsweredFromAFallback(t *testing.T) {
 		{"no policy matches", http.StatusForbidden, refusal.NoPolicy},
 		{"dark targeting refused", http.StatusForbidden, refusal.DarkNotPermitted},
 		{"the policy permits no cell", http.StatusConflict, refusal.NoPermittedCells},
+		{"the policy is frozen", http.StatusForbidden, refusal.Frozen},
 		{"minting failed", http.StatusServiceUnavailable, refusal.MintFailed},
 		{"the broker is gone", http.StatusServiceUnavailable, refusal.MintUnavailable},
 	}

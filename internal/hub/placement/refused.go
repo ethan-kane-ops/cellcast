@@ -1,6 +1,9 @@
 package placement
 
-import "fmt"
+import (
+	"fmt"
+	"time"
+)
 
 // RefusedError carries the reasoning behind a refusal.
 //
@@ -24,6 +27,16 @@ type RefusedError struct {
 	// Candidates is every registered cell with the stage that refused it, empty
 	// when the refusal happened before the filter ran.
 	Candidates []Candidate
+	// Freeze is the freeze window in force, set only on ErrFrozen.
+	Freeze *Freeze
+}
+
+// Freeze is why placement is frozen and when it lifts.
+type Freeze struct {
+	// Reason is the operator's own text from the policy's freeze window.
+	Reason string
+	// Until is when the freeze lifts, across any windows that overlap or meet.
+	Until time.Time
 }
 
 func (e *RefusedError) Error() string {

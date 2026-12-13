@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -234,6 +235,68 @@ func TestPlacementPolicySchemaRejectsAnUnknownStrategy(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "spec.strategy") {
 		t.Errorf("error does not name spec.strategy: %v", err)
+	}
+}
+
+// TestFreezeWindowMustEndAfterItStarts pins the freeze window's CEL rule.
+//
+// A window ending at or before its start freezes nothing, so a typo in a year
+// would leave an operator believing deploys were frozen while every pipeline
+// carried on. Refusing it on apply is where that mistake gets noticed.
+func TestFreezeWindowMustEndAfterItStarts(t *testing.T) {
+	c := newClient(t)
+	ns := newNamespace(t, c)
+
+	start := metav1.NewTime(time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC))
+	tests := []struct {
+		name    string
+		window  cellcastv1beta1.FreezeWindow
+		wantErr string
+	}{
+		{
+			name:    "an end before the start",
+			window:  cellcastv1beta1.FreezeWindow{Start: start, End: metav1.NewTime(start.Add(-time.Hour)), Reason: "holiday freeze"},
+			wantErr: "end must be after start",
+		},
+		{
+			name:    "an end equal to the start",
+			window:  cellcastv1beta1.FreezeWindow{Start: start, End: start, Reason: "holiday freeze"},
+			wantErr: "end must be after start",
+		},
+		{
+			name:    "no reason",
+			window:  cellcastv1beta1.FreezeWindow{Start: start, End: metav1.NewTime(start.Add(time.Hour))},
+			wantErr: "spec.freezeWindows[0].reason",
+		},
+		{
+			name:   "an end after the start",
+			window: cellcastv1beta1.FreezeWindow{Start: start, End: metav1.NewTime(start.Add(time.Second)), Reason: "holiday freeze"},
+		},
+	}
+
+	for i, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			pol := &cellcastv1beta1.PlacementPolicy{
+				ObjectMeta: metav1.ObjectMeta{Name: refusedName(i), Namespace: ns},
+				Spec: cellcastv1beta1.PlacementPolicySpec{
+					Subjects:      []cellcastv1beta1.SubjectSelector{{Issuer: "https://issuer.example"}},
+					FreezeWindows: []cellcastv1beta1.FreezeWindow{tc.window},
+				},
+			}
+			err := c.Create(context.Background(), pol)
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Fatalf("the API server refused %s: %v", tc.name, err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("the API server accepted %s", tc.name)
+			}
+			if !strings.Contains(err.Error(), tc.wantErr) {
+				t.Errorf("want %q, got: %v", tc.wantErr, err)
+			}
+		})
 	}
 }
 

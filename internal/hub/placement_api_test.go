@@ -270,6 +270,7 @@ func TestPlacementRefusals(t *testing.T) {
 		{"dark targeting refused", placement.ErrDarkNotPermitted, http.StatusForbidden, refusal.DarkNotPermitted},
 		{"no cell lists the policy's account", placement.ErrServiceAccountNotPermitted, http.StatusForbidden, refusal.ServiceAccountNotPermitted},
 		{"policy permits nothing", placement.ErrNoPermittedCells, http.StatusConflict, refusal.NoPermittedCells},
+		{"policy is frozen", placement.ErrFrozen, http.StatusForbidden, refusal.Frozen},
 		{"everything is draining", placement.ErrNoEligibleCells, http.StatusServiceUnavailable, refusal.NoEligibleCells},
 		{"capacity is unknown", placement.ErrCapacityUnknown, http.StatusServiceUnavailable, refusal.CapacityUnknown},
 		{"nothing fits", placement.ErrInsufficientCapacity, http.StatusServiceUnavailable, refusal.InsufficientCapacity},
@@ -297,7 +298,7 @@ func TestPlacementRefusals(t *testing.T) {
 // told to wait and try again, and a fleet-wide capacity blackout must not look
 // permanent.
 func TestAuthorizationRefusalsAreNotRetryable(t *testing.T) {
-	permanent := []error{placement.ErrNoPolicy, placement.ErrDarkNotPermitted, placement.ErrNoPermittedCells, placement.ErrServiceAccountNotPermitted}
+	permanent := []error{placement.ErrNoPolicy, placement.ErrDarkNotPermitted, placement.ErrNoPermittedCells, placement.ErrServiceAccountNotPermitted, placement.ErrFrozen}
 	transient := []error{placement.ErrNoEligibleCells, placement.ErrCapacityUnknown, placement.ErrInsufficientCapacity}
 
 	for _, err := range permanent {
