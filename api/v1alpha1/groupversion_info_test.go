@@ -68,12 +68,22 @@ func generatedKinds(t *testing.T) []string {
 				Names struct {
 					Kind string `json:"kind"`
 				} `json:"names"`
+				Versions []struct {
+					Name string `json:"name"`
+				} `json:"versions"`
 			} `json:"spec"`
 		}
 		if err := yaml.Unmarshal(raw, &crd); err != nil {
 			t.Fatalf("parsing %s: %v", e.Name(), err)
 		}
-		if crd.Spec.Group == GroupVersion.Group && crd.Spec.Names.Kind != "" {
+		// Only kinds this version serves. A kind introduced after the
+		// graduation exists at v1beta1 alone (docs/architecture.md ADR-013),
+		// and serving it here would publish a deprecated version on day one.
+		served := false
+		for _, v := range crd.Spec.Versions {
+			served = served || v.Name == GroupVersion.Version
+		}
+		if crd.Spec.Group == GroupVersion.Group && crd.Spec.Names.Kind != "" && served {
 			kinds = append(kinds, crd.Spec.Names.Kind)
 		}
 	}

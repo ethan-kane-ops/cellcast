@@ -53,6 +53,16 @@ annotations:
       name: workloadplacements.cellcast.io
       displayName: WorkloadPlacement
       description: The cell a workload was last placed in, which its next placement prefers
+    - kind: AgentPolicy
+      version: v1beta1
+      name: agentpolicies.cellcast.io
+      displayName: AgentPolicy
+      description: Which AI agents may request which verb-scoped grants, and who approves them
+    - kind: CredentialGrant
+      version: v1beta1
+      name: credentialgrants.cellcast.io
+      displayName: CredentialGrant
+      description: One agent's request for verb-scoped access, and its lifecycle
   # No signing-key annotation on purpose. It exists for charts signed with a
   # long-lived PGP key, and it renders that key's fingerprint on the listing
   # page. These charts are signed with cosign keyless, where the signature is

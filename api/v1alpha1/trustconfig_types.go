@@ -110,6 +110,25 @@ type KubernetesTrust struct {
 	// a token the target API server will refuse.
 	// +optional
 	Audiences []string `json:"audiences,omitempty"`
+
+	// Grants opts this cell in to agent credential grants (docs/agent-callers.md,
+	// ADR-019). Unset, no grant can target a cell using this configuration,
+	// whatever an AgentPolicy says. Set, the hub creates one ServiceAccount per
+	// grant in Grants.Namespace, and a Role and RoleBinding in the namespace the
+	// grant targets, so the hub's own identity in the cell must be able to do
+	// that and must hold every permission a grant may carry.
+	// +optional
+	Grants *GrantTrust `json:"grants,omitempty"`
+}
+
+// GrantTrust is a cell's consent to agent credential grants.
+type GrantTrust struct {
+	// Namespace in the cell holding one ServiceAccount per issued grant. A
+	// namespace of its own, so that the hub's right to create accounts and
+	// mint for them reaches nothing else.
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	// +kubebuilder:validation:MaxLength=63
+	Namespace string `json:"namespace"`
 }
 
 // TrustConfigSpec declares how credentials are minted for the cells that

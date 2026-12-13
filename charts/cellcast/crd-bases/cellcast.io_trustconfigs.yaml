@@ -145,6 +145,26 @@ spec:
                     items:
                       type: string
                     type: array
+                  grants:
+                    description: |-
+                      Grants opts this cell in to agent credential grants (docs/agent-callers.md,
+                      ADR-019). Unset, no grant can target a cell using this configuration,
+                      whatever an AgentPolicy says. Set, the hub creates one ServiceAccount per
+                      grant in Grants.Namespace, and a Role and RoleBinding in the namespace the
+                      grant targets, so the hub's own identity in the cell must be able to do
+                      that and must hold every permission a grant may carry.
+                    properties:
+                      namespace:
+                        description: |-
+                          Namespace in the cell holding one ServiceAccount per issued grant. A
+                          namespace of its own, so that the hub's right to create accounts and
+                          mint for them reaches nothing else.
+                        maxLength: 63
+                        pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                        type: string
+                    required:
+                    - namespace
+                    type: object
                   namespace:
                     description: Namespace is the namespace holding that service account.
                     minLength: 1
@@ -374,6 +394,26 @@ spec:
                     items:
                       type: string
                     type: array
+                  grants:
+                    description: |-
+                      Grants opts this cell in to agent credential grants (docs/agent-callers.md,
+                      ADR-019). Unset, no grant can target a cell using this configuration,
+                      whatever an AgentPolicy says. Set, the hub creates one ServiceAccount per
+                      grant in Grants.Namespace, and a Role and RoleBinding in the namespace the
+                      grant targets, so the hub's own identity in the cell must be able to do
+                      that and must hold every permission a grant may carry.
+                    properties:
+                      namespace:
+                        description: |-
+                          Namespace in the cell holding one ServiceAccount per issued grant. A
+                          namespace of its own, so that the hub's right to create accounts and
+                          mint for them reaches nothing else.
+                        maxLength: 63
+                        pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                        type: string
+                    required:
+                    - namespace
+                    type: object
                   namespace:
                     description: Namespace is the namespace holding that service account.
                     minLength: 1
