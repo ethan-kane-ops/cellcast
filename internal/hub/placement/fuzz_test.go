@@ -2,6 +2,7 @@ package placement
 
 import (
 	"math"
+	"math/big"
 	"slices"
 	"strings"
 	"testing"
@@ -23,8 +24,8 @@ import (
 // machine the way a tight bound would.
 const filterBudget = 2 * time.Second
 
-// FuzzFilter covers the permission and eligibility stages against a selector
-// expression.
+// FuzzFilter covers the permission, service account, eligibility and fit
+// stages against a selector expression and a resource request.
 //
 // The selector comes from a PlacementPolicy, so it is operator-authored rather
 // than caller-supplied, which makes this the least attacker-facing of the fuzz
@@ -32,17 +33,30 @@ const filterBudget = 2 * time.Second
 // pipeline and a prod cell, and a selector nobody meant to write is the way
 // that stops being true.
 func FuzzFilter(f *testing.F) {
-	f.Add("env=prod", "env=prod", false)
-	f.Add("env in (prod,staging)", "env=staging", false)
-	f.Add("env notin (dev)", "env=prod", true)
-	f.Add("!env", "region=euw1", false)
-	f.Add("", "env=prod", false)
-	f.Add("env=prod,region=euw1", "env=prod,region=euw1", false)
-	f.Add(strings.Repeat("a", 300)+"=b", "env=prod", false)
-	f.Add("env in ("+strings.Repeat("x,", 500)+"prod)", "env=prod", false)
-	f.Add("env==\x00", "env=\x00", false)
+	f.Add("env=prod", "env=prod", false, false, int64(0), int64(0), int64(0), uint8(0))
+	f.Add("env in (prod,staging)", "env=staging", false, false, int64(0), int64(0), int64(0), uint8(0))
+	f.Add("env notin (dev)", "env=prod", true, false, int64(0), int64(0), int64(0), uint8(0))
+	f.Add("!env", "region=euw1", false, false, int64(0), int64(0), int64(0), uint8(0))
+	f.Add("", "env=prod", false, false, int64(0), int64(0), int64(0), uint8(0))
+	f.Add("env=prod,region=euw1", "env=prod,region=euw1", false, false, int64(0), int64(0), int64(0), uint8(0))
+	f.Add(strings.Repeat("a", 300)+"=b", "env=prod", false, false, int64(0), int64(0), int64(0), uint8(0))
+	f.Add("env in ("+strings.Repeat("x,", 500)+"prod)", "env=prod", false, false, int64(0), int64(0), int64(0), uint8(0))
+	f.Add("env==\x00", "env=\x00", false, false, int64(0), int64(0), int64(0), uint8(0))
+	f.Add("env=prod", "env=prod", false, true, int64(0), int64(0), int64(0), uint8(0))
+	f.Add("env=dev", "env=prod", false, true, int64(0), int64(0), int64(0), uint8(0))
+	f.Add("env=prod", "env=prod", false, false, int64(2000), int64(0), int64(1), uint8(0))
+	f.Add("env=prod", "env=prod", false, false, int64(2001), int64(0), int64(1), uint8(0))
+	f.Add("env=prod", "env=prod", false, false, int64(500), int64(1<<30), int64(4), uint8(10))
+	f.Add("env=prod", "env=prod", false, false, int64(math.MaxInt64), int64(math.MaxInt64), int64(math.MaxInt64), uint8(99))
+	f.Add("env=prod", "env=prod", false, true, int64(500), int64(0), int64(1), uint8(0))
 
-	f.Fuzz(func(t *testing.T, expression, cellLabels string, wantDark bool) {
+	f.Fuzz(func(t *testing.T, expression, cellLabels string, wantDark, namesAccount bool, cpu, mem, replicas int64, headroom uint8) {
+		// The hub never passes a negative request or a headroom of 100 or more.
+		if cpu < 0 || mem < 0 || replicas < 0 || headroom > MaxHeadroom {
+			return
+		}
+		req := Request{TargetDark: wantDark, Resources: Resources{CPUMilli: cpu, MemoryBytes: mem, Replicas: replicas}}
+
 		selector, err := labels.Parse(expression)
 		if err != nil {
 			return
@@ -59,13 +73,28 @@ func FuzzFilter(f *testing.F) {
 			*cell("never-reported", cellcastv1beta1.ClusterStateLive, parsed),
 		}
 		snapshot := map[string]capacity.Entry{
-			"prod-euw1": {Health: capacity.HealthFresh, Utilisation: 0.42},
+			"prod-euw1": {Health: capacity.HealthFresh, Utilisation: 0.42, Report: capacity.Report{
+				CPUMilliAllocatable: 4000, CPUMilliCommitted: 1000,
+				MemoryBytesAllocatable: 4 << 30, MemoryBytesCommitted: 1 << 30,
+			}},
 			"prod-euw2": {Health: capacity.HealthFresh, Utilisation: 0.10},
 			"dark-euw1": {Health: capacity.HealthUnknown},
 		}
 
+		// A policy naming a service account that only prod-euw2's TrustConfig
+		// lists. Nil is a policy naming none, which skips the stage.
+		var mintable func(*cellcastv1beta1.Cluster) string
+		if namesAccount {
+			mintable = func(cl *cellcastv1beta1.Cluster) string {
+				if cl.Name == "prod-euw2" {
+					return ""
+				}
+				return "does not list the account"
+			}
+		}
+
 		start := time.Now()
-		got := filter(clusters, selector, wantDark, snapshot)
+		got := filter(clusters, selector, mintable, req, int(headroom), snapshot)
 		if elapsed := time.Since(start); elapsed > filterBudget {
 			t.Fatalf("filtering %d cells against %q took %s", len(clusters), expression, elapsed)
 		}
@@ -108,11 +137,41 @@ func FuzzFilter(f *testing.F) {
 				t.Fatalf("%s was admitted with utilisation %v, outside [0,1]", c.Cell, c.Utilisation)
 			}
 
+			// The fit check, recomputed in arbitrary precision. An admitted cell
+			// must hold every replica within allocatable, whatever overflow the
+			// int64 arithmetic had to avoid.
+			if c.Admitted && !req.Resources.IsZero() {
+				e := snapshot[c.Cell]
+				for _, d := range [][3]int64{
+					{cpu, e.CPUMilliAllocatable, e.CPUMilliCommitted},
+					{mem, e.MemoryBytesAllocatable, e.MemoryBytesCommitted},
+				} {
+					if d[0] == 0 {
+						continue
+					}
+					need := new(big.Int).Mul(big.NewInt(d[0]), big.NewInt(replicas))
+					need.Add(need, big.NewInt(d[2]))
+					if need.Cmp(big.NewInt(d[1])) > 0 {
+						t.Fatalf("%s admitted %d x %d against %d allocatable, %d committed", c.Cell, replicas, d[0], d[1], d[2])
+					}
+				}
+			}
+
 			// Permission is the first stage for a reason: a cell the caller may
 			// not reach must never be refused on state or capacity instead,
 			// because the reason is disclosed by --explain.
 			if !c.Admitted && c.Stage != StagePermission && !selector.Matches(labels.Set(parsed)) {
 				t.Fatalf("%s is not permitted but was refused at the %s stage", c.Cell, c.Stage)
+			}
+
+			// A cell that cannot mint the policy's account is never admitted,
+			// and the stage never runs for a policy that names none.
+			if c.Admitted && mintable != nil && mintable(&clusters[slices.IndexFunc(clusters,
+				func(cl cellcastv1beta1.Cluster) bool { return cl.Name == c.Cell })]) != "" {
+				t.Fatalf("%s was admitted without listing the policy's service account", c.Cell)
+			}
+			if c.Stage == StageServiceAccount && mintable == nil {
+				t.Fatalf("%s was refused at the service account stage for a policy naming no account", c.Cell)
 			}
 		}
 	})

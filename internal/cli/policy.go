@@ -20,6 +20,7 @@ type policyOptions struct {
 	workload  string
 	timeout   time.Duration
 	jsonOut   bool
+	resources resourceFlags
 }
 
 func newPolicyCmd() *cobra.Command {
@@ -64,6 +65,7 @@ it, and a PlacementPolicy is the operator's to read.`,
 	f.StringVar(&opts.workload, "workload", "", "the workload to test as (required)")
 	f.DurationVar(&opts.timeout, "timeout", 30*time.Second, "how long to wait for the hub")
 	f.BoolVar(&opts.jsonOut, "json", false, "emit the hub's answer as JSON")
+	opts.resources.register(f)
 
 	if err := cmd.MarkFlagRequired("workload"); err != nil {
 		panic(err)
@@ -81,8 +83,9 @@ func runPolicyTest(cmd *cobra.Command, opts *policyOptions) error {
 	// editing a policy must not mint a credential each time, and must not fill
 	// the audit trail with deploys that never happened.
 	res, err := client.Place(cmd.Context(), placeRequest{
-		Workload: opts.workload,
-		DryRun:   true,
+		Workload:  opts.workload,
+		DryRun:    true,
+		Resources: opts.resources.request(),
 	})
 
 	var ref *Refusal

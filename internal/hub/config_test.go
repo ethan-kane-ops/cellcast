@@ -71,6 +71,16 @@ func TestConfigValidate(t *testing.T) {
 			wantErr: "log-format must be one of",
 		},
 		{
+			name:    "negative fit headroom",
+			mutate:  func(c *Config) { c.FitHeadroomPercent = -1 },
+			wantErr: "fit-headroom-percent must be between 0 and 99",
+		},
+		{
+			name:    "fit headroom that refuses every request naming resources",
+			mutate:  func(c *Config) { c.FitHeadroomPercent = 100 },
+			wantErr: "fit-headroom-percent must be between 0 and 99",
+		},
+		{
 			// A record is refreshed at most hourly, so an expiry close to that
 			// would forget workloads that deploy all day long.
 			name:    "stickiness expiry under a day",

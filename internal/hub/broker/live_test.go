@@ -1,6 +1,7 @@
 package broker
 
 import (
+	"errors"
 	"log/slog"
 	"os"
 	"testing"
@@ -14,6 +15,8 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	cellcastv1beta1 "github.com/ethan-kane-ops/cellcast/api/v1beta1"
 )
 
 // TestLiveMintAgainstRealAPIServer mints through a real TokenRequest endpoint
@@ -56,7 +59,7 @@ func TestLiveMintAgainstRealAPIServer(t *testing.T) {
 	connector := NewSecretConnector(k8s, testNamespace, cfg)
 	b := New(k8s, testNamespace, time.Hour, log, NewKubernetesProvider(connector.Connect))
 
-	cred, res, err := b.Mint(t.Context(), cluster, nil, 0, "repo:ethan-kane-ops/cellcast")
+	cred, res, err := b.Mint(t.Context(), cluster, nil, nil, 0, "repo:ethan-kane-ops/cellcast")
 	if err != nil {
 		t.Fatalf("Mint() = %v, want nil", err)
 	}
@@ -113,5 +116,133 @@ func TestLiveMintAgainstRealAPIServer(t *testing.T) {
 		if review.Status.Allowed != tc.allow {
 			t.Errorf("%s %s in %s allowed=%v, want %v", tc.verb, tc.res, tc.ns, review.Status.Allowed, tc.allow)
 		}
+	}
+}
+
+// TestLiveMintScopedByPolicy proves ADR-016 against a real API server: two
+// policies placing on one cell receive tokens that can do different things,
+// and a policy naming an account the cell does not list gets nothing, although
+// the account exists and the hub's own identity could mint for it.
+//
+// The policies are created and read back so that mintAs is what the API server
+// stored, not a value that only ever existed in this test. `just verify-mint`
+// creates the accounts and their RBAC.
+func TestLiveMintScopedByPolicy(t *testing.T) {
+	if os.Getenv("CELLCAST_LIVE") != "1" {
+		t.Skip("set CELLCAST_LIVE=1 with a kubeconfig for a throwaway cluster")
+	}
+
+	cfg, err := clientcmd.BuildConfigFromFlags("", os.Getenv("KUBECONFIG"))
+	if err != nil {
+		t.Fatalf("loading kubeconfig: %v", err)
+	}
+	k8s, err := client.New(cfg, client.Options{Scheme: testScheme(t)})
+	if err != nil {
+		t.Fatalf("building client: %v", err)
+	}
+
+	trust := testTrust("live-scoped-trust")
+	trust.Spec.Kubernetes.AllowedServiceAccounts = []cellcastv1beta1.ServiceAccountReference{
+		{Namespace: "apps", Name: "config-reader"},
+	}
+	create := func(obj client.Object) {
+		t.Helper()
+		if err := k8s.Create(t.Context(), obj); err != nil && !apierrors.IsAlreadyExists(err) {
+			t.Fatalf("creating %s: %v", obj.GetName(), err)
+		}
+		t.Cleanup(func() { _ = k8s.Delete(t.Context(), obj) })
+	}
+	create(trust)
+
+	policy := func(name string, mintAs *cellcastv1beta1.ServiceAccountReference) *cellcastv1beta1.PlacementPolicy {
+		t.Helper()
+		p := &cellcastv1beta1.PlacementPolicy{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: testNamespace},
+			Spec: cellcastv1beta1.PlacementPolicySpec{
+				Subjects:       []cellcastv1beta1.SubjectSelector{{Issuer: "https://token.actions.githubusercontent.com"}},
+				PermittedCells: metav1.LabelSelector{MatchLabels: map[string]string{"env": "prod"}},
+			},
+		}
+		if mintAs != nil {
+			p.Spec.MintAs = &cellcastv1beta1.MintIdentity{ServiceAccount: *mintAs}
+		}
+		create(p)
+		var stored cellcastv1beta1.PlacementPolicy
+		if err := k8s.Get(t.Context(), client.ObjectKeyFromObject(p), &stored); err != nil {
+			t.Fatalf("reading policy %s back: %v", name, err)
+		}
+		return &stored
+	}
+
+	cluster := testCluster("live-cell", map[string]string{"env": "prod"})
+	cluster.Spec.TrustConfigRef.Name = "live-scoped-trust"
+
+	log := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	connector := NewSecretConnector(k8s, testNamespace, cfg)
+	b := New(k8s, testNamespace, time.Hour, log, NewKubernetesProvider(connector.Connect))
+
+	for _, tc := range []struct {
+		policy *cellcastv1beta1.PlacementPolicy
+		user   string
+		allow  map[string]bool
+	}{
+		{
+			policy: policy("live-deployers", nil),
+			user:   "system:serviceaccount:apps:deployer",
+			allow:  map[string]bool{"pods": true, "configmaps": false},
+		},
+		{
+			policy: policy("live-config-readers", &cellcastv1beta1.ServiceAccountReference{Namespace: "apps", Name: "config-reader"}),
+			user:   "system:serviceaccount:apps:config-reader",
+			allow:  map[string]bool{"pods": false, "configmaps": true},
+		},
+	} {
+		t.Run(tc.policy.Name, func(t *testing.T) {
+			cred, _, err := b.Mint(t.Context(), cluster, nil, tc.policy.Spec.MintAsServiceAccount(), 0, "repo:ethan-kane-ops/cellcast")
+			if err != nil {
+				t.Fatalf("Mint() = %v, want nil", err)
+			}
+
+			asCaller := rest.AnonymousClientConfig(cfg)
+			asCaller.BearerToken = cred.Token
+			cs, err := kubernetes.NewForConfig(asCaller)
+			if err != nil {
+				t.Fatalf("building a client from the minted token: %v", err)
+			}
+			who, err := cs.AuthenticationV1().SelfSubjectReviews().Create(t.Context(),
+				&authenticationv1.SelfSubjectReview{}, metav1.CreateOptions{})
+			if err != nil {
+				t.Fatalf("the minted token does not authenticate: %v", err)
+			}
+			if got := who.Status.UserInfo.Username; got != tc.user {
+				t.Errorf("token authenticates as %q, want %q", got, tc.user)
+			}
+
+			for res, allow := range tc.allow {
+				review, err := cs.AuthorizationV1().SelfSubjectAccessReviews().Create(t.Context(),
+					&authorizationv1.SelfSubjectAccessReview{
+						Spec: authorizationv1.SelfSubjectAccessReviewSpec{
+							ResourceAttributes: &authorizationv1.ResourceAttributes{
+								Namespace: "apps", Verb: "list", Resource: res,
+							},
+						},
+					}, metav1.CreateOptions{})
+				if err != nil {
+					t.Fatalf("access review: %v", err)
+				}
+				t.Logf("%s: list %s in apps allowed=%v", tc.user, res, review.Status.Allowed)
+				if review.Status.Allowed != allow {
+					t.Errorf("list %s in apps allowed=%v, want %v", res, review.Status.Allowed, allow)
+				}
+			}
+		})
+	}
+
+	// apps/unlisted exists and has RBAC of its own, and the hub's in-cluster
+	// identity can mint for any account here. Only the allow-list refuses it.
+	unlisted := policy("live-unlisted", &cellcastv1beta1.ServiceAccountReference{Namespace: "apps", Name: "unlisted"})
+	cred, _, err := b.Mint(t.Context(), cluster, nil, unlisted.Spec.MintAsServiceAccount(), 0, "repo:ethan-kane-ops/cellcast")
+	if !errors.Is(err, ErrServiceAccountNotPermitted) || cred != nil {
+		t.Fatalf("Mint() for an unlisted account = %v, %v; want no credential and ErrServiceAccountNotPermitted", cred, err)
 	}
 }

@@ -9,10 +9,12 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
+	"k8s.io/apimachinery/pkg/api/resource"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	cellcastv1beta1 "github.com/ethan-kane-ops/cellcast/api/v1beta1"
@@ -40,6 +42,91 @@ type placementRequest struct {
 	DryRun bool `json:"dryRun,omitempty"`
 	// Explain returns the candidate table alongside the decision.
 	Explain bool `json:"explain,omitempty"`
+	// Resources asks the hub to refuse cells the workload cannot fit in.
+	Resources *resourcesRequest `json:"resources,omitempty"`
+}
+
+// resourcesRequest is what each replica requests, in the quantities a pod
+// spec uses, and how many replicas there are.
+type resourcesRequest struct {
+	CPU    string `json:"cpu,omitempty"`
+	Memory string `json:"memory,omitempty"`
+	// Replicas defaults to 1 when CPU or memory is set. int32, as in a
+	// Deployment, so a count past it fails to decode.
+	Replicas int32 `json:"replicas,omitempty"`
+}
+
+// Upper bounds on one replica's request, so that converting to the engine's
+// integer units cannot overflow.
+var (
+	maxCPU    = resource.NewMilliQuantity(math.MaxInt64/1000*1000, resource.DecimalSI)
+	maxMemory = resource.NewQuantity(math.MaxInt64, resource.BinarySI)
+)
+
+// quantityShape admits the quantities a pod spec uses and bounds the decimal
+// exponent to two digits. resource.ParseQuantity accepts any exponent, and both
+// parsing 1e-36854776 and comparing 1e36854776 against a limit take seconds of
+// CPU, which from a 60-byte body is a denial of service.
+var quantityShape = regexp.MustCompile(`^[+-]?[0-9.]{1,24}([numkMGTPE]|[KMGTPE]i|[eE][+-]?[0-9]{1,2})?$`)
+
+// parseResources turns the wire form into the engine's units, rounding a
+// fraction up as the scheduler does. A nil request asks for no fit check.
+func parseResources(r *resourcesRequest) (placement.Resources, error) {
+	var out placement.Resources
+	if r == nil {
+		return out, nil
+	}
+
+	quantity := func(name, s string, limit *resource.Quantity) (*resource.Quantity, error) {
+		if s == "" {
+			return nil, nil
+		}
+		if !quantityShape.MatchString(s) {
+			return nil, fmt.Errorf("resources.%s must be a quantity, for example 500m or 1Gi", name)
+		}
+		q, err := resource.ParseQuantity(s)
+		if err != nil {
+			return nil, fmt.Errorf("resources.%s must be a quantity, for example 500m or 1Gi", name)
+		}
+		if q.Sign() < 0 {
+			return nil, fmt.Errorf("resources.%s must not be negative", name)
+		}
+		if q.Cmp(*limit) > 0 {
+			return nil, fmt.Errorf("resources.%s is larger than any cell could hold", name)
+		}
+		return &q, nil
+	}
+
+	cpu, err := quantity("cpu", r.CPU, maxCPU)
+	if err != nil {
+		return out, err
+	}
+	if cpu != nil {
+		out.CPUMilli = cpu.MilliValue()
+	}
+	mem, err := quantity("memory", r.Memory, maxMemory)
+	if err != nil {
+		return out, err
+	}
+	if mem != nil {
+		out.MemoryBytes = mem.Value()
+	}
+
+	switch {
+	case r.Replicas < 0:
+		return out, errors.New("resources.replicas must not be negative")
+	case out.IsZero() && r.Replicas > 0:
+		// Refused rather than ignored: a pipeline passing a replica count
+		// believes the fit is being checked, and nothing would be.
+		return out, errors.New("resources.replicas needs resources.cpu or resources.memory")
+	case out.IsZero():
+		return placement.Resources{}, nil
+	case r.Replicas == 0:
+		out.Replicas = 1
+	default:
+		out.Replicas = int64(r.Replicas)
+	}
+	return out, nil
 }
 
 // candidateResponse is one cell's journey through the filter.
@@ -257,12 +344,19 @@ func (s *Server) handlePlacement(w http.ResponseWriter, r *http.Request) {
 		rec.RequestedTTL = requested
 	}
 
+	resources, err := parseResources(req.Resources)
+	if err != nil {
+		refuse(http.StatusBadRequest, refusal.InvalidRequest, err.Error(), nil)
+		return
+	}
+
 	// Timing only. What was decided reaches the trace through the audit record
 	// below, like every other attribute the hub exports.
 	placeCtx, placeSpan := startSpan(ctx, "place")
 	decision, err := s.placer.Place(placeCtx, id, placement.Request{
 		Workload:   req.Workload,
 		TargetDark: req.TargetDark,
+		Resources:  resources,
 	})
 	placeSpan.End()
 	if err != nil {
@@ -358,7 +452,7 @@ func (s *Server) handlePlacement(w http.ResponseWriter, r *http.Request) {
 	rec.Provider = string(cluster.Spec.Provider)
 	rec.Env = cluster.Labels[broker.EnvLabel]
 
-	cred, ttl, err := s.minter.Mint(ctx, cluster, decision.TokenTTL, requested, id.Subject)
+	cred, ttl, err := s.minter.Mint(ctx, cluster, decision.TokenTTL, decision.MintAs, requested, id.Subject)
 	if err != nil {
 		// The detail goes to the operator's log, not to the caller: a minting
 		// failure names service accounts and namespaces in the target cell.
@@ -368,6 +462,14 @@ func (s *Server) handlePlacement(w http.ResponseWriter, r *http.Request) {
 			slog.String("subject", id.Subject),
 			slog.Any("error", err),
 		)
+		// The trust configuration changed between the decision and the mint.
+		// The same authorization refusal placement would have given, so a
+		// client does not retry what an operator has to fix (ADR-016).
+		if errors.Is(err, broker.ErrServiceAccountNotPermitted) {
+			refuse(http.StatusForbidden, refusal.ServiceAccountNotPermitted,
+				refusalMessage(refusal.ServiceAccountNotPermitted), err)
+			return
+		}
 		refuse(http.StatusServiceUnavailable, refusal.MintFailed, "could not mint a credential for the chosen cell", err)
 		return
 	}
@@ -484,6 +586,8 @@ func placementRefusal(err error) (int, refusal.Reason) {
 		return http.StatusForbidden, refusal.NoPolicy
 	case errors.Is(err, placement.ErrDarkNotPermitted):
 		return http.StatusForbidden, refusal.DarkNotPermitted
+	case errors.Is(err, placement.ErrServiceAccountNotPermitted):
+		return http.StatusForbidden, refusal.ServiceAccountNotPermitted
 	case errors.Is(err, placement.ErrNoPermittedCells):
 		// Not 503: retrying cannot fix a selector that matches nothing, and
 		// reporting it as unavailable would send a client into a backoff loop
@@ -498,6 +602,10 @@ func placementRefusal(err error) (int, refusal.Reason) {
 		return http.StatusServiceUnavailable, refusal.NoEligibleCells
 	case errors.Is(err, placement.ErrCapacityUnknown):
 		return http.StatusServiceUnavailable, refusal.CapacityUnknown
+	case errors.Is(err, placement.ErrInsufficientCapacity):
+		// 503 like the two above: it clears as the fleet changes, and the
+		// caller is permitted.
+		return http.StatusServiceUnavailable, refusal.InsufficientCapacity
 	default:
 		return http.StatusInternalServerError, refusal.MintFailed
 	}
@@ -514,6 +622,8 @@ func refusalMessage(reason refusal.Reason) string {
 		return "no placement policy permits this caller"
 	case refusal.DarkNotPermitted:
 		return "this caller may not target dark cells"
+	case refusal.ServiceAccountNotPermitted:
+		return "no permitted cell allows the service account the matching policy mints as"
 	case refusal.NoPermittedCells:
 		return "the matching policy permits no registered cell"
 	case refusal.Frozen:
@@ -522,6 +632,8 @@ func refusalMessage(reason refusal.Reason) string {
 		return "no permitted cell is currently accepting placements"
 	case refusal.CapacityUnknown:
 		return "no permitted cell has usable capacity"
+	case refusal.InsufficientCapacity:
+		return "the requested resources fit in no permitted cell"
 	default:
 		return "internal error"
 	}

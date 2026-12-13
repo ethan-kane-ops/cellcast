@@ -75,7 +75,7 @@ func TestTheDocsOnlyNameFlagsThatExist(t *testing.T) {
 		"--audience", "--lifetime", "--jq",
 		"--previous", "--certificate-identity-regexp", "--certificate-oidc-issuer",
 		"--strict", "--with-requirements", "--kubeconfig",
-		"--placement-rate-limit", "--placement-burst",
+		"--placement-rate-limit", "--placement-burst", "--fit-headroom-percent",
 	}
 
 	// Flags the docs name only to say the client does not have them. Held to
@@ -115,11 +115,12 @@ func TestTheHubFlagsTheDocsNameExist(t *testing.T) {
 	// above, one process over.
 	accepted := binaryFlags(t, "cellcast-hub")
 
-	pages := []string{"high-availability.md", "token-brokering.md", "observability.md", "troubleshooting.md"}
+	pages := []string{"high-availability.md", "token-brokering.md", "observability.md", "troubleshooting.md", "placement-policy.md"}
 	// Flags belonging to another binary or to Kubernetes itself.
 	ignore := []string{
 		"--on-unavailable", "--cache-ttl", "--cache-dir", "--dry-run", "--explain",
 		"--dark", "--ttl", "--json", "--workload", "--hub", "--kubeconfig",
+		"--cpu", "--memory", "--replicas",
 		"--service-account-max-token-expiration", "--service-account-issuer",
 		"--previous", "--reuse-values", "--set", "--create-namespace", "--raw",
 		"--certificate-identity-regexp", "--certificate-oidc-issuer", "--strict",

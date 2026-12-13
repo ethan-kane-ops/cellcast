@@ -22,6 +22,11 @@ const (
 	// that does not allow it.
 	DarkNotPermitted Reason = "DarkNotPermitted"
 
+	// ServiceAccountNotPermitted means the matching policy names a service
+	// account to mint as, and no permitted cell's trust configuration lists
+	// it. The cell's owner has not agreed to hand that identity out.
+	ServiceAccountNotPermitted Reason = "ServiceAccountNotPermitted"
+
 	// NoPermittedCells means the matching policy's selector permits no
 	// registered cell.
 	NoPermittedCells Reason = "NoPermittedCells"
@@ -39,6 +44,10 @@ const (
 	// CapacityUnknown means every permitted, eligible cell has stale or missing
 	// capacity, so the hub cannot tell which is least loaded.
 	CapacityUnknown Reason = "CapacityUnknown"
+
+	// InsufficientCapacity means every permitted, eligible cell reported fresh
+	// capacity and the resources the caller asked for fit in none of them.
+	InsufficientCapacity Reason = "InsufficientCapacity"
 
 	// PlacementUnavailable means the hub is running but cannot decide: its
 	// placement engine is not wired up, its registry has not synced, or the
@@ -70,8 +79,8 @@ const (
 // necessarily the right one.
 func All() []Reason {
 	return []Reason{
-		NoPolicy, DarkNotPermitted, NoPermittedCells, Frozen, InvalidRequest,
-		NoEligibleCells, CapacityUnknown, PlacementUnavailable, RateLimited,
+		NoPolicy, DarkNotPermitted, ServiceAccountNotPermitted, NoPermittedCells, Frozen, InvalidRequest,
+		NoEligibleCells, CapacityUnknown, InsufficientCapacity, PlacementUnavailable, RateLimited,
 		MintUnavailable, MintFailed, Unknown,
 	}
 }
@@ -98,7 +107,11 @@ func Optimisation(r Reason) bool {
 	// before it has evaluated any policy, never a finding that the caller is
 	// not permitted. A stance never yields a credential, so answering one
 	// grants nothing the caller did not already have.
-	case NoEligibleCells, CapacityUnknown, PlacementUnavailable, RateLimited:
+	//
+	// InsufficientCapacity is a finding about the fleet, not about the caller.
+	// The fit check is aggregate per cell and approximate, so a stance that
+	// lands on a full cell costs pending pods, never an unauthorised cell.
+	case NoEligibleCells, CapacityUnknown, InsufficientCapacity, PlacementUnavailable, RateLimited:
 		return true
 	default:
 		return false

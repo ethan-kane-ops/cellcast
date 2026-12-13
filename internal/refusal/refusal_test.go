@@ -15,9 +15,10 @@ func TestOptimisationClassifiesEveryReason(t *testing.T) {
 	want := map[refusal.Reason]bool{
 		// Authorization. A fallback here would let a flag override the policy
 		// engine.
-		refusal.NoPolicy:         false,
-		refusal.DarkNotPermitted: false,
-		refusal.NoPermittedCells: false,
+		refusal.NoPolicy:                   false,
+		refusal.DarkNotPermitted:           false,
+		refusal.NoPermittedCells:           false,
+		refusal.ServiceAccountNotPermitted: false,
 		// A freeze is an operator saying no for now. A fallback answering it
 		// would make every freeze advisory to any pipeline passing a flag.
 		refusal.Frozen: false,
@@ -27,8 +28,11 @@ func TestOptimisationClassifiesEveryReason(t *testing.T) {
 		refusal.InvalidRequest: false,
 
 		// Optimisation. The caller is permitted; the hub cannot rank.
-		refusal.NoEligibleCells:      true,
-		refusal.CapacityUnknown:      true,
+		refusal.NoEligibleCells: true,
+		refusal.CapacityUnknown: true,
+		// The hub saw the fleet and nothing fits. Not authorization, and it
+		// clears as the fleet changes.
+		refusal.InsufficientCapacity: true,
 		refusal.PlacementUnavailable: true,
 		// Declined before policy was evaluated, like the one above.
 		refusal.RateLimited: true,

@@ -53,6 +53,7 @@ type stubMinter struct {
 	gotTTL      time.Duration
 	gotSubject  string
 	gotPolicy   *cellcastv1beta1.TokenTTLPolicy
+	gotMintAs   *cellcastv1beta1.ServiceAccountReference
 	resolution  broker.Resolution
 	calledTimes int
 }
@@ -61,11 +62,12 @@ func (m *stubMinter) Mint(
 	_ context.Context,
 	cluster *cellcastv1beta1.Cluster,
 	ttlPolicy *cellcastv1beta1.TokenTTLPolicy,
+	mintAs *cellcastv1beta1.ServiceAccountReference,
 	requested time.Duration,
 	subject string,
 ) (*broker.Credential, broker.Resolution, error) {
 	m.calledTimes++
-	m.gotTTL, m.gotSubject, m.gotPolicy = requested, subject, ttlPolicy
+	m.gotTTL, m.gotSubject, m.gotPolicy, m.gotMintAs = requested, subject, ttlPolicy, mintAs
 	if m.err != nil {
 		return nil, broker.Resolution{}, m.err
 	}
@@ -73,13 +75,17 @@ func (m *stubMinter) Mint(
 	if res.Granted == 0 {
 		res = broker.Resolution{Granted: 10 * time.Minute, Default: 10 * time.Minute, Max: 15 * time.Minute}
 	}
+	sa := cellcastv1beta1.ServiceAccountReference{Namespace: "apps", Name: "deployer"}
+	if mintAs != nil {
+		sa = *mintAs
+	}
 	return &broker.Credential{
 		Token:          mintedToken,
 		ExpiresAt:      time.Now().Add(res.Granted),
 		Server:         cluster.Spec.Endpoint,
 		CABundle:       []byte("ca"),
-		Namespace:      "apps",
-		ServiceAccount: "deployer",
+		Namespace:      sa.Namespace,
+		ServiceAccount: sa.Name,
 	}, res, nil
 }
 
@@ -262,10 +268,12 @@ func TestPlacementRefusals(t *testing.T) {
 	}{
 		{"no policy matches", placement.ErrNoPolicy, http.StatusForbidden, refusal.NoPolicy},
 		{"dark targeting refused", placement.ErrDarkNotPermitted, http.StatusForbidden, refusal.DarkNotPermitted},
+		{"no cell lists the policy's account", placement.ErrServiceAccountNotPermitted, http.StatusForbidden, refusal.ServiceAccountNotPermitted},
 		{"policy permits nothing", placement.ErrNoPermittedCells, http.StatusConflict, refusal.NoPermittedCells},
 		{"policy is frozen", placement.ErrFrozen, http.StatusForbidden, refusal.Frozen},
 		{"everything is draining", placement.ErrNoEligibleCells, http.StatusServiceUnavailable, refusal.NoEligibleCells},
 		{"capacity is unknown", placement.ErrCapacityUnknown, http.StatusServiceUnavailable, refusal.CapacityUnknown},
+		{"nothing fits", placement.ErrInsufficientCapacity, http.StatusServiceUnavailable, refusal.InsufficientCapacity},
 	}
 
 	for _, tt := range tests {
@@ -290,8 +298,8 @@ func TestPlacementRefusals(t *testing.T) {
 // told to wait and try again, and a fleet-wide capacity blackout must not look
 // permanent.
 func TestAuthorizationRefusalsAreNotRetryable(t *testing.T) {
-	permanent := []error{placement.ErrNoPolicy, placement.ErrDarkNotPermitted, placement.ErrNoPermittedCells, placement.ErrFrozen}
-	transient := []error{placement.ErrNoEligibleCells, placement.ErrCapacityUnknown}
+	permanent := []error{placement.ErrNoPolicy, placement.ErrDarkNotPermitted, placement.ErrNoPermittedCells, placement.ErrServiceAccountNotPermitted, placement.ErrFrozen}
+	transient := []error{placement.ErrNoEligibleCells, placement.ErrCapacityUnknown, placement.ErrInsufficientCapacity}
 
 	for _, err := range permanent {
 		h := placementServer(t, &stubPlacer{err: err}, &stubMinter{})
@@ -317,6 +325,18 @@ func TestPlacementBadRequests(t *testing.T) {
 		{"unknown field", `{"workload":"w","cell":"prod-euw1"}`},
 		{"unparseable ttl", `{"workload":"w","ttl":"soon"}`},
 		{"negative ttl", `{"workload":"w","ttl":"-5m"}`},
+		{"unparseable cpu", `{"workload":"w","resources":{"cpu":"lots"}}`},
+		{"negative cpu", `{"workload":"w","resources":{"cpu":"-500m"}}`},
+		{"negative memory", `{"workload":"w","resources":{"memory":"-1Gi"}}`},
+		{"cpu past int64 millicores", `{"workload":"w","resources":{"cpu":"9223372036854776"}}`},
+		{"memory past int64 bytes", `{"workload":"w","resources":{"memory":"1e30"}}`},
+		{"negative replicas", `{"workload":"w","resources":{"cpu":"1","replicas":-1}}`},
+		{"replicas past int32", `{"workload":"w","resources":{"cpu":"1","replicas":2147483648}}`},
+		{"replicas with nothing to multiply", `{"workload":"w","resources":{"replicas":3}}`},
+		{"a huge exponent", `{"workload":"w","resources":{"cpu":"1e36854776"}}`},
+		{"a huge negative exponent", `{"workload":"w","resources":{"memory":"1e-36854776"}}`},
+		{"a long mantissa", `{"workload":"w","resources":{"cpu":"0.` + strings.Repeat("0", 2000) + `1"}}`},
+		{"unknown resource", `{"workload":"w","resources":{"cpu":"1","gpu":"1"}}`},
 	}
 
 	for _, tt := range tests {
@@ -324,6 +344,44 @@ func TestPlacementBadRequests(t *testing.T) {
 			h := placementServer(t, &stubPlacer{decision: testDecision()}, &stubMinter{}, registeredCell("prod-euw1"))
 			if rec := post(t, h, tt.body); rec.Code != http.StatusBadRequest {
 				t.Errorf("status = %d, want 400", rec.Code)
+			}
+		})
+	}
+}
+
+// TestPlacementPassesResourcesToTheEngine covers the parsing from the wire's
+// Kubernetes quantities to the engine's integer units.
+func TestPlacementPassesResourcesToTheEngine(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+		want placement.Resources
+	}{
+		{"no resources", `{"workload":"w"}`, placement.Resources{}},
+		{"empty resources", `{"workload":"w","resources":{}}`, placement.Resources{}},
+		{"cpu alone defaults to one replica", `{"workload":"w","resources":{"cpu":"500m"}}`,
+			placement.Resources{CPUMilli: 500, Replicas: 1}},
+		{"whole cores", `{"workload":"w","resources":{"cpu":"2"}}`,
+			placement.Resources{CPUMilli: 2000, Replicas: 1}},
+		{"a fraction of a millicore rounds up", `{"workload":"w","resources":{"cpu":"0.0001"}}`,
+			placement.Resources{CPUMilli: 1, Replicas: 1}},
+		{"memory alone", `{"workload":"w","resources":{"memory":"1Gi"}}`,
+			placement.Resources{MemoryBytes: 1 << 30, Replicas: 1}},
+		{"everything", `{"workload":"w","resources":{"cpu":"250m","memory":"512Mi","replicas":3}}`,
+			placement.Resources{CPUMilli: 250, MemoryBytes: 512 << 20, Replicas: 3}},
+		{"zero quantities ask for nothing", `{"workload":"w","resources":{"cpu":"0","memory":"0"}}`,
+			placement.Resources{}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			placer := &stubPlacer{decision: testDecision()}
+			h := placementServer(t, placer, &stubMinter{}, registeredCell("prod-euw1"))
+			if rec := post(t, h, tt.body); rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+			}
+			if placer.gotReq.Resources != tt.want {
+				t.Errorf("engine got %+v, want %+v", placer.gotReq.Resources, tt.want)
 			}
 		})
 	}

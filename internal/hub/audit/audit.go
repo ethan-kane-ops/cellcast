@@ -48,6 +48,12 @@ const (
 
 	// EventMint is the issue of a credential for a cell already chosen.
 	EventMint Event = "mint"
+
+	// EventRegister is a cell being added to the registry through the API.
+	EventRegister Event = "register"
+
+	// EventStateChange is a cell's spec.state being set through the API.
+	EventStateChange Event = "state-change"
 )
 
 // Outcome is what happened.

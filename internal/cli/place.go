@@ -26,6 +26,7 @@ type placeOptions struct {
 	explain       bool
 	jsonOut       bool
 	timeout       time.Duration
+	resources     resourceFlags
 }
 
 // result is one answer, whatever produced it.
@@ -83,6 +84,7 @@ fallback ever produces a credential, and no fallback can get you past a refusal.
 	f.BoolVar(&opts.explain, "explain", false, "show every candidate cell and why it was or was not chosen")
 	f.BoolVar(&opts.jsonOut, "json", false, "emit the decision as JSON")
 	f.DurationVar(&opts.timeout, "timeout", 30*time.Second, "how long to wait for the hub")
+	opts.resources.register(f)
 
 	if err := cmd.MarkFlagRequired("workload"); err != nil {
 		panic(err)
@@ -126,6 +128,7 @@ func place(cmd *cobra.Command, opts *placeOptions, client *Client, cache *decisi
 		TTL:        opts.ttl,
 		DryRun:     opts.dryRun,
 		Explain:    opts.explain,
+		Resources:  opts.resources.request(),
 	})
 	if err != nil {
 		return fallback(cmd, opts, cache, stance, err)

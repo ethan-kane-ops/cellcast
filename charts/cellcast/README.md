@@ -72,6 +72,7 @@ API. Reaching it is a NetworkPolicy decision: `networkPolicy.enabled`.
 | hub.capacity.staleness | string | `"90s"` | How long an agent report stays usable. Past it the cell is Unknown and excluded from scoring rather than read as empty. |
 | hub.capacity.retention | string | `"1h"` | How long an Unknown entry is kept before being dropped, which is what keeps "went quiet" distinguishable from "was never here". |
 | hub.capacity.maxCells | int | `1000` | Bound on the in-memory capacity index. |
+| hub.capacity.fitHeadroomPercent | int | `0` | Percentage of each cell's allocatable CPU and memory that a placement naming resources may not use, 0 to 99. At 0 a cell is refused only when the replicas cannot fit in it at all. The check is against per-cell sums, so a margin covers capacity split across nodes too small for a replica. |
 | hub.warmupTimeout | string | `"90s"` | How long a starting replica waits for the fleet to report before it goes ready anyway. Agents heartbeat through the Service and a Service routes only to ready pods, so this wait cannot be unbounded. |
 | hub.drainDelay | string | `"5s"` | How long a terminating replica keeps serving while already reporting unready, so endpoint removal can propagate before the listener closes. |
 | hub.shutdownTimeout | string | `"20s"` | Bound on draining in-flight requests, measured from the end of drainDelay. |
@@ -85,6 +86,7 @@ API. Reaching it is a NetworkPolicy decision: `networkPolicy.enabled`.
 | hub.oidc.httpTimeout | string | `"10s"` | Timeout for issuer discovery and JWKS fetches. |
 | hub.oidc.caConfigMap | string | `""` | ConfigMap holding a PEM bundle trusted when fetching issuer metadata, on top of the system roots. A managed platform's issuer chains to a public root and needs nothing here; a self-hosted GitLab, a GitHub Enterprise Server or an internal Keycloak usually presents a certificate from the organisation's own CA and cannot be reached without it. Leave empty to use the system roots alone. |
 | hub.oidc.caConfigMapKey | string | `"ca.crt"` | Key inside that ConfigMap. |
+| hub.registryAdmins | list | `[]` | Callers allowed to register cells and change their state through the API (`POST /api/v1/clusters`, `PATCH /api/v1/clusters/{name}/state`). The hub makes those writes with its own ServiceAccount, so this list, not Kubernetes RBAC, decides who may make them. Empty allows nobody; cells applied with kubectl need no entry. Each entry is `{issuer, subject}`, compared literally against the caller's token, for example: `- issuer: https://token.actions.githubusercontent.com` `  subject: repo:acme/platform:environment:fleet` |
 | hub.extraArgs | list | `[]` | Extra arguments appended to the hub command. Anything settable by flag can be set here without waiting for the chart to grow a value for it. |
 | ports.api | int | `8080` | Port the placement and registry API listens on. |
 | ports.probe | int | `8081` | Port health and readiness probes listen on. Separate from the API so probes work when the API is not exposed. |

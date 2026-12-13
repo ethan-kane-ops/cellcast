@@ -3,6 +3,7 @@ package hub
 import (
 	"fmt"
 	"net"
+	"strings"
 	"time"
 
 	"github.com/ethan-kane-ops/cellcast/internal/hub/broker"
@@ -58,6 +59,17 @@ type Config struct {
 	CapacityRetention time.Duration
 	// CapacityMaxCells bounds the in-memory capacity index.
 	CapacityMaxCells int
+	// FitHeadroomPercent is the share of each cell's allocatable CPU and
+	// memory that a placement naming resources may not use. It applies only to
+	// requests that name resources.
+	//
+	// Zero by default, which makes a fit refusal conclusive: the requested
+	// replicas cannot be scheduled on the cell however its pods are arranged.
+	// The check is against per-cell sums, so passing it never guaranteed a fit
+	// anyway; headroom is for an operator who wants a margin for fragmentation
+	// across nodes and accepts that some refusals will then be for cells that
+	// could in fact have taken the workload.
+	FitHeadroomPercent int
 	// Peers is a DNS name and port, as host:port, that resolve to every
 	// replica of this hub. Each capacity report a replica accepts is relayed to
 	// the others there. Empty relays nothing, which is right for one replica.
@@ -102,6 +114,15 @@ type Config struct {
 	// one pipeline inventing names could fill the hub's namespace
 	// (docs/threat-model.md T-06).
 	StickinessMaxPerPolicy int
+
+	// RegistryAdmins are the callers allowed to register cells and change their
+	// state through the API. Empty allows nobody.
+	//
+	// The hub makes those writes with its own ServiceAccount, so the API server
+	// sees the hub and not the caller. Without this list, any identity a
+	// trusted issuer vouches for could register a cell that attracts real
+	// deploys and their credentials (docs/threat-model.md T-04).
+	RegistryAdmins []RegistryAdmin
 
 	// Namespace is where the hub reads and writes its own resources.
 	//
@@ -191,6 +212,9 @@ func (c Config) Validate() error {
 	if c.CapacityMaxCells <= 0 {
 		return fmt.Errorf("capacity-max-cells must be positive, got %d", c.CapacityMaxCells)
 	}
+	if c.FitHeadroomPercent < 0 || c.FitHeadroomPercent > placement.MaxHeadroom {
+		return fmt.Errorf("fit-headroom-percent must be between 0 and %d, got %d", placement.MaxHeadroom, c.FitHeadroomPercent)
+	}
 	if c.Peers != "" {
 		if host, port, err := net.SplitHostPort(c.Peers); err != nil || host == "" || port == "" {
 			return fmt.Errorf("peers must be host:port, got %q", c.Peers)
@@ -223,8 +247,35 @@ func (c Config) Validate() error {
 	if c.StickinessMaxPerPolicy < 1 {
 		return fmt.Errorf("stickiness-max-per-policy must be at least 1, got %d", c.StickinessMaxPerPolicy)
 	}
+	for _, a := range c.RegistryAdmins {
+		if a.Issuer == "" || a.Subject == "" {
+			return fmt.Errorf("registry-admin needs both an issuer and a subject, got %q=%q", a.Issuer, a.Subject)
+		}
+	}
 	if c.Namespace == "" {
 		return fmt.Errorf("namespace must not be empty")
 	}
 	return nil
+}
+
+// RegistryAdmin is one identity allowed to write the registry through the API.
+//
+// Both halves are compared literally, as a cell's reporter identity is. A
+// subject alone would let any trusted issuer mint a token naming it.
+type RegistryAdmin struct {
+	Issuer  string
+	Subject string
+}
+
+// ParseRegistryAdmin parses the --registry-admin flag form, issuer=subject.
+//
+// The first '=' separates the two. An OIDC issuer URL has no query string, so
+// it cannot contain one, and a subject may.
+func ParseRegistryAdmin(raw string) (RegistryAdmin, error) {
+	issuer, subject, ok := strings.Cut(raw, "=")
+	if !ok || issuer == "" || subject == "" {
+		return RegistryAdmin{}, fmt.Errorf("registry admin %q must be given as issuer=subject, for example "+
+			"https://token.actions.githubusercontent.com=repo:acme/platform:environment:fleet", raw)
+	}
+	return RegistryAdmin{Issuer: issuer, Subject: subject}, nil
 }

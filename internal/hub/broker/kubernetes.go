@@ -38,8 +38,8 @@ const mintTimeout = 15 * time.Second
 // KubernetesProvider mints through a cell's TokenRequest API.
 //
 // The credential it produces is a service account token, so the permissions the
-// caller receives are exactly the permissions of the service account named in
-// the trust configuration. cellcast grants nothing of its own here; it asks the
+// caller receives are exactly the permissions of the service account the trust
+// configuration names, or of the listed one the governing policy selects. cellcast grants nothing of its own here; it asks the
 // target cluster to issue an identity that cluster already defined.
 type KubernetesProvider struct {
 	connect Connector
@@ -61,12 +61,21 @@ func (p *KubernetesProvider) Kind() cellcastv1beta1.TrustProvider {
 // MinTTL implements Provider.
 func (p *KubernetesProvider) MinTTL() time.Duration { return KubernetesMinTTL }
 
-// Mint issues a service account token scoped to the trust configuration's
-// namespace and service account.
+// Mint issues a token for the trust configuration's service account, or for
+// the one the governing policy names when the trust configuration lists it.
+//
+// The allow-list is checked before the spoke is contacted. The hub's own
+// credential in the spoke may well be able to mint for an account the list
+// leaves out, and that RBAC is not what should decide it.
 func (p *KubernetesProvider) Mint(ctx context.Context, req MintRequest) (*Credential, error) {
 	k := req.Trust.Spec.Kubernetes
 	if k == nil {
 		return nil, fmt.Errorf("%w: %s has no kubernetes block", ErrTrustConfigInvalid, req.Trust.Name)
+	}
+	sa, ok := k.ServiceAccountFor(req.MintAs)
+	if !ok {
+		return nil, fmt.Errorf("%w: trust configuration %s does not list %s/%s",
+			ErrServiceAccountNotPermitted, req.Trust.Name, req.MintAs.Namespace, req.MintAs.Name)
 	}
 
 	cs, err := p.connect(ctx, req.Cluster, req.Trust)
@@ -78,7 +87,7 @@ func (p *KubernetesProvider) Mint(ctx context.Context, req MintRequest) (*Creden
 	defer cancel()
 
 	seconds := int64(req.TTL.Seconds())
-	out, err := cs.CoreV1().ServiceAccounts(k.Namespace).CreateToken(ctx, k.ServiceAccountName,
+	out, err := cs.CoreV1().ServiceAccounts(sa.Namespace).CreateToken(ctx, sa.Name,
 		&authenticationv1.TokenRequest{
 			Spec: authenticationv1.TokenRequestSpec{
 				Audiences:         k.Audiences,
@@ -88,10 +97,10 @@ func (p *KubernetesProvider) Mint(ctx context.Context, req MintRequest) (*Creden
 	if err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, fmt.Errorf("service account %s/%s does not exist in cell %s: %w",
-				k.Namespace, k.ServiceAccountName, req.Cluster.Name, err)
+				sa.Namespace, sa.Name, req.Cluster.Name, err)
 		}
 		return nil, fmt.Errorf("requesting a token for %s/%s in cell %s: %w",
-			k.Namespace, k.ServiceAccountName, req.Cluster.Name, err)
+			sa.Namespace, sa.Name, req.Cluster.Name, err)
 	}
 
 	// Server is the cell's registered endpoint rather than the address this
@@ -102,8 +111,8 @@ func (p *KubernetesProvider) Mint(ctx context.Context, req MintRequest) (*Creden
 		ExpiresAt:      out.Status.ExpirationTimestamp.Time,
 		Server:         req.Cluster.Spec.Endpoint,
 		CABundle:       req.Cluster.Spec.CABundle,
-		Namespace:      k.Namespace,
-		ServiceAccount: k.ServiceAccountName,
+		Namespace:      sa.Namespace,
+		ServiceAccount: sa.Name,
 	}, nil
 }
 

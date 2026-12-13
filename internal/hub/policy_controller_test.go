@@ -330,3 +330,131 @@ func TestTheIssuerConditionDoesNotReplaceTheReadyOne(t *testing.T) {
 		t.Errorf("%s = %+v, want False: the hub cannot verify that issuer", PolicyConditionIssuerTrusted, issuer)
 	}
 }
+
+func trustListing(name string, allowed ...cellcastv1beta1.ServiceAccountReference) *cellcastv1beta1.TrustConfig {
+	return &cellcastv1beta1.TrustConfig{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: testNamespace},
+		Spec: cellcastv1beta1.TrustConfigSpec{
+			Provider:         cellcastv1beta1.TrustProviderKubernetes,
+			CredentialSource: cellcastv1beta1.CredentialSource{InCluster: true},
+			Kubernetes: &cellcastv1beta1.KubernetesTrust{
+				ServiceAccountName: "deployer", Namespace: "apps", AllowedServiceAccounts: allowed,
+			},
+		},
+	}
+}
+
+func cellTrusting(name, trust string) *cellcastv1beta1.Cluster {
+	cl := labelledCluster(name, map[string]string{"env": "prod"})
+	cl.Spec.TrustConfigRef.Name = trust
+	return cl
+}
+
+// TestPolicyReportsWhetherItsCellsListItsServiceAccount covers ADR-016's
+// status. Placement refuses a cell whose TrustConfig does not list the
+// account the policy mints as; this condition says which cells, and why, before
+// a deploy finds out.
+func TestPolicyReportsWhetherItsCellsListItsServiceAccount(t *testing.T) {
+	runner := cellcastv1beta1.ServiceAccountReference{Namespace: "batch", Name: "runner"}
+
+	tests := []struct {
+		name        string
+		mintAs      *cellcastv1beta1.ServiceAccountReference
+		objs        []client.Object
+		wantStatus  metav1.ConditionStatus
+		wantReason  string
+		wantMessage []string
+	}{
+		{
+			name:   "every matched cell lists it",
+			mintAs: &runner,
+			objs: []client.Object{
+				cellTrusting("c1", "t1"), cellTrusting("c2", "t1"), trustListing("t1", runner),
+			},
+			wantStatus:  metav1.ConditionTrue,
+			wantReason:  PolicyReasonServiceAccountListed,
+			wantMessage: []string{"batch/runner"},
+		},
+		{
+			name:   "one matched cell does not list it",
+			mintAs: &runner,
+			objs: []client.Object{
+				cellTrusting("c1", "t1"), cellTrusting("c2", "t2"),
+				trustListing("t1", runner), trustListing("t2"),
+			},
+			wantStatus:  metav1.ConditionFalse,
+			wantReason:  PolicyReasonServiceAccountNotListed,
+			wantMessage: []string{"batch/runner", "c2", "t2"},
+		},
+		{
+			name:        "a matched cell's TrustConfig is missing",
+			mintAs:      &runner,
+			objs:        []client.Object{cellTrusting("c1", "gone")},
+			wantStatus:  metav1.ConditionFalse,
+			wantReason:  PolicyReasonServiceAccountNotListed,
+			wantMessage: []string{"c1", "gone"},
+		},
+		{
+			name:       "no cell matched",
+			mintAs:     &runner,
+			wantStatus: metav1.ConditionUnknown,
+			wantReason: PolicyReasonNoCellsMatched,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := policyFixture("p", map[string]string{"env": "prod"})
+			p.Spec.MintAs = &cellcastv1beta1.MintIdentity{ServiceAccount: *tt.mintAs}
+			k8s := policyClient(t, append([]client.Object{p}, tt.objs...)...)
+			r := &PlacementPolicyReconciler{Client: k8s}
+			key := types.NamespacedName{Namespace: testNamespace, Name: "p"}
+
+			if _, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key}); err != nil {
+				t.Fatalf("Reconcile() = %v, want nil", err)
+			}
+			var got cellcastv1beta1.PlacementPolicy
+			if err := k8s.Get(t.Context(), client.ObjectKey(key), &got); err != nil {
+				t.Fatalf("Get() = %v, want nil", err)
+			}
+
+			cond := meta.FindStatusCondition(got.Status.Conditions, PolicyConditionServiceAccountPermitted)
+			if cond == nil {
+				t.Fatalf("conditions = %+v, want a %s condition", got.Status.Conditions, PolicyConditionServiceAccountPermitted)
+			}
+			if cond.Status != tt.wantStatus || cond.Reason != tt.wantReason {
+				t.Errorf("condition = %s/%s, want %s/%s", cond.Status, cond.Reason, tt.wantStatus, tt.wantReason)
+			}
+			for _, want := range tt.wantMessage {
+				if !strings.Contains(cond.Message, want) {
+					t.Errorf("message %q does not name %q", cond.Message, want)
+				}
+			}
+		})
+	}
+}
+
+// TestAPolicyNamingNoServiceAccountReportsNoSuchCondition keeps a policy
+// without mintAs exactly as it was, status included, and takes the condition
+// away when mintAs is removed.
+func TestAPolicyNamingNoServiceAccountReportsNoSuchCondition(t *testing.T) {
+	p := policyFixture("p", map[string]string{"env": "prod"})
+	p.Status.Conditions = []metav1.Condition{{
+		Type: PolicyConditionServiceAccountPermitted, Status: metav1.ConditionTrue,
+		Reason: PolicyReasonServiceAccountListed, LastTransitionTime: metav1.Now(),
+	}}
+	k8s := policyClient(t, p, cellTrusting("c1", "t1"), trustListing("t1"))
+	r := &PlacementPolicyReconciler{Client: k8s}
+	key := types.NamespacedName{Namespace: testNamespace, Name: "p"}
+
+	if _, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key}); err != nil {
+		t.Fatalf("Reconcile() = %v, want nil", err)
+	}
+	var got cellcastv1beta1.PlacementPolicy
+	if err := k8s.Get(t.Context(), client.ObjectKey(key), &got); err != nil {
+		t.Fatalf("Get() = %v, want nil", err)
+	}
+	if cond := meta.FindStatusCondition(got.Status.Conditions, PolicyConditionServiceAccountPermitted); cond != nil {
+		t.Errorf("a policy with no mintAs carries %+v", cond)
+	}
+}

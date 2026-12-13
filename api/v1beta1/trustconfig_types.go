@@ -62,6 +62,19 @@ type CredentialSource struct {
 	SecretRef *SecretKeyReference `json:"secretRef,omitempty"`
 }
 
+// ServiceAccountReference names one service account in a cell.
+type ServiceAccountReference struct {
+	// Namespace holding the service account.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	Namespace string `json:"namespace"`
+
+	// Name of the service account.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Name string `json:"name"`
+}
+
 // KubernetesTrust configures minting through a spoke's TokenRequest API.
 type KubernetesTrust struct {
 	// ServiceAccountName is the service account in the cell that tokens are
@@ -73,6 +86,22 @@ type KubernetesTrust struct {
 	// Namespace is the namespace holding that service account.
 	// +kubebuilder:validation:MinLength=1
 	Namespace string `json:"namespace"`
+
+	// AllowedServiceAccounts are the further accounts in this cell that a
+	// PlacementPolicy may mint as, by naming one in its spec.mintAs.
+	//
+	// ServiceAccountName is always permitted and is what a policy naming none
+	// receives. A policy naming an account missing from this list is refused at
+	// placement, so the cell's owner decides which identities can be handed out
+	// here and a policy author can only choose among them. Every entry widens
+	// what the hub's own credential in this cell must be able to mint
+	// (docs/threat-model.md T-08).
+	// +listType=map
+	// +listMapKey=namespace
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=64
+	// +optional
+	AllowedServiceAccounts []ServiceAccountReference `json:"allowedServiceAccounts,omitempty"`
 
 	// Audiences the minted token is valid for.
 	//
