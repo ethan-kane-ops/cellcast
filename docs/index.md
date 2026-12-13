@@ -58,7 +58,7 @@ make the flag a way around the policy engine.
 ## Where to go next
 
 - **[Getting started](getting-started.md)**: a hub and two cells, one command each.
-- **[Architecture](architecture.md)**: the system shape and eleven decision records, each with the alternatives that were rejected.
+- **[Architecture](architecture.md)**: the system shape and eighteen decision records, each with the alternatives that were rejected.
 - **[Threat model](threat-model.md)**: trust boundaries, the threats, and the risks explicitly accepted.
 - **[Placement policy](placement-policy.md)**: writing a policy, and seeing what it does before relying on it.
 - **[Extending](extending.md)**: adding a CI platform the hub does not know, or a second way to mint.

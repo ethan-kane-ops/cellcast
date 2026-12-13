@@ -108,7 +108,7 @@ on that split, so a client never has to match on prose to find it.
 | [ADR-001](#adr-001-the-registry-is-a-crd-not-a-database) | Registry storage | `Cluster` CRD in the hub cluster | Postgres, DynamoDB, Redis |
 | [ADR-002](#adr-002-capacity-is-in-memory-with-a-staleness-guard) | Capacity storage | In-memory, TTL, rebuilt from heartbeats | Any durable store |
 | [ADR-003](#adr-003-callers-authenticate-by-oidc-workload-identity-federation) | Caller identity | OIDC federation against the CI issuer's JWKS | Static bearer tokens, mTLS |
-| [ADR-004](#adr-004-downstream-credentials-are-minted-never-stored) | Downstream credential | Kubernetes `TokenRequest` in v0.1, AWS STS in v0.2 | Stored kubeconfigs |
+| [ADR-004](#adr-004-downstream-credentials-are-minted-never-stored) | Downstream credential | Kubernetes `TokenRequest`; a second provider such as AWS STS is planned, not built | Stored kubeconfigs |
 | [ADR-005](#adr-005-placement-is-filter-then-score-and-policy-is-a-crd) | Placement shape | Filter by policy, then score; policy is a CRD | Scoring alone, policy in a config file |
 | [ADR-006](#adr-006-cellcast-is-advisory-not-authoritative) | Failure stance | Advisory, cacheable, pipeline falls back | Hard dependency in the deploy path |
 | [ADR-007](#adr-007-three-binaries-not-one) | Packaging | Three binaries: hub, agent, client | One binary with subcommands |
