@@ -73,6 +73,13 @@ API. Reaching it is a NetworkPolicy decision: `networkPolicy.enabled`.
 | hub.capacity.retention | string | `"1h"` | How long an Unknown entry is kept before being dropped, which is what keeps "went quiet" distinguishable from "was never here". |
 | hub.capacity.maxCells | int | `1000` | Bound on the in-memory capacity index. |
 | hub.capacity.fitHeadroomPercent | int | `0` | Percentage of each cell's allocatable CPU and memory that a placement naming resources may not use, 0 to 99. At 0 a cell is refused only when the replicas cannot fit in it at all. The check is against per-cell sums, so a margin covers capacity split across nodes too small for a replica. |
+| hub.grants.ratePerSecond | int | `2` | Grant API requests a second one caller may make, per replica. 0 turns the limit off. |
+| hub.grants.burst | int | `10` | Grant API requests one caller may make at once. |
+| hub.grants.reapInterval | string | `"10s"` | How often the leader expires grants and cleans their cells. |
+| hub.grants.retention | string | `"24h"` | How long a finished grant record is kept for reading. |
+| hub.grants.slack.existingSecret | string | `""` | Secret with the keys `signingSecret` and `botToken`. Empty turns Slack approvals off, and the callback route is then not mounted. |
+| hub.grants.slack.channel | string | `""` | Channel approval requests are posted to. Required with existingSecret. |
+| hub.grants.slack.apiURL | string | `"https://slack.com/api"` | Slack Web API base URL. |
 | hub.warmupTimeout | string | `"90s"` | How long a starting replica waits for the fleet to report before it goes ready anyway. Agents heartbeat through the Service and a Service routes only to ready pods, so this wait cannot be unbounded. |
 | hub.drainDelay | string | `"5s"` | How long a terminating replica keeps serving while already reporting unready, so endpoint removal can propagate before the listener closes. |
 | hub.shutdownTimeout | string | `"20s"` | Bound on draining in-flight requests, measured from the end of drainDelay. |
