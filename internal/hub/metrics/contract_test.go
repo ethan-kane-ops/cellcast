@@ -45,6 +45,16 @@ func seeded(t *testing.T) *prometheus.Registry {
 		Event: audit.EventMint, Outcome: audit.OutcomeRefused, Provider: "eks", Reason: refusal.MintFailed,
 	})
 	m.ObservePlacement("granted", time.Second)
+
+	grants, err := NewGrants(reg)
+	if err != nil {
+		t.Fatalf("NewGrants() = %v, want nil", err)
+	}
+	grants.Notify(t.Context(), audit.Record{
+		Event: audit.EventGrantDecision, Outcome: audit.OutcomeGranted,
+		Grant: &audit.GrantDetail{ID: "g", Waited: time.Minute},
+	})
+	grants.SetStale(0)
 	m.AuthRejected("Expired")
 
 	index := capacity.New(capacity.Options{Staleness: time.Hour})

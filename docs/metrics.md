@@ -122,3 +122,27 @@ estate. Every other rule here describes a condition that may be benign.
 kubectl -n cellcast-system port-forward deploy/cellcast-hub 8082:8082
 curl -s localhost:8082/metrics | grep '^cellcast_'
 ```
+
+## Agent grants
+
+Agent grants ([agent callers](agent-callers.md)) are counted from the same audit records the trail
+writes, so every grant refusal is also a counted one.
+
+| Metric | Type | Labels | Answers |
+| --- | --- | --- | --- |
+| `cellcast_grant_events_total` | counter | `event`, `outcome`, `reason` | Every grant request, decision, credential, revocation, expiry and cleanup, and why any was refused |
+| `cellcast_grant_approval_wait_seconds` | histogram | | How long agents wait for a human |
+| `cellcast_grant_stale_spoke_accounts` | gauge | | Grant accounts the last sweep found in cells past their expiry |
+
+The `cellcast.grants` group in the same PrometheusRule adds four alerts.
+
+| Alert | Severity | Fires when |
+| --- | --- | --- |
+| `CellcastGrantAccountsPastExpiry` | critical | A sweep keeps finding grant accounts that should already be gone |
+| `CellcastGrantCleanupFailing` | warning | Ended grants cannot be removed from their cells |
+| `CellcastGrantSelfApprovalAttempted` | warning | A requester tried to decide its own grant |
+| `CellcastGrantApprovalsSlow` | info | Most grants wait over ten minutes for a decision |
+
+`reason="GrantForbiddenRule"` on `cellcast_grant_events_total` counts requests for something that can
+never be granted. A rising rate is the clearest signal the hub has that an agent is being steered
+by text it should not trust.

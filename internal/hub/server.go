@@ -92,6 +92,9 @@ type Server struct {
 	// lastMissing holds the cells the most recent warmup check did not see, so
 	// a replica that goes ready cold can say what it was waiting for.
 	lastMissing atomic.Pointer[[]string]
+
+	// grants is the agent grant surface. Nil leaves its routes unmounted.
+	grants *grantAPI
 }
 
 // Option configures a Server.
@@ -220,6 +223,9 @@ func NewServer(cfg Config, log *slog.Logger, opts ...Option) (*Server, error) {
 	// with. Not an option: with tracing off the notifier finds no recording
 	// span and returns, so there is nothing to turn off.
 	s.audit = s.audit.With(spanNotifier{})
+	if s.grants != nil && s.grants.svc != nil {
+		s.grants.svc.SetAuditor(s.audit)
+	}
 	return s, nil
 }
 
@@ -261,14 +267,15 @@ func (s *Server) apiHandler() http.Handler {
 	mux.HandleFunc("PATCH /api/v1/clusters/{name}/state", s.handleSetClusterState)
 	mux.HandleFunc("POST /api/v1/clusters/{name}/capacity", s.handleReportCapacity)
 	mux.HandleFunc("GET /api/v1/capacity", s.handleListCapacity)
+	s.mountGrants(mux)
 
-	return chain(nameSpanByRoute(mux),
+	return s.withSlackCallback(chain(nameSpanByRoute(mux),
 		requestID,
 		traceRequests(s.tracerProvider),
 		recoverPanic(s.log),
 		logging(s.log),
 		authenticate(tracedAuthenticator{s.authn}, s.log, s.metrics),
-	)
+	))
 }
 
 // probeHandler returns the unauthenticated health surface.
