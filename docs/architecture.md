@@ -977,6 +977,18 @@ change calendar already holds.
 **Rejected: a hub-wide flag.** A freeze changed by restarting the hub is not reviewable in a pull
 request, and it could not exempt the break-glass policy an incident needs.
 
+### ADR-019: agents get verb-scoped grants, and writes wait for a human
+
+**Status:** accepted
+
+An AI agent authenticates as a workload caller (ADR-003) and asks for exact verbs on one namespace
+in one cell. An `AgentPolicy` bounds what it may ask for, deny by default. Each issued grant gets a
+fresh ServiceAccount, `Role` and `RoleBinding` in the cell, holding exactly the granted rules, and
+deleting the account ends every token minted for it. Read rules may be issued at once; anything
+else waits for one approver who is not the requester. Humans authenticate only to approve, deny or
+revoke, never to receive a credential. The full record, its alternatives and its threats are in
+[Agent callers](agent-callers.md).
+
 ### Deployment
 
 Two charts, not one: `charts/cellcast` installs the hub into the hub cluster and

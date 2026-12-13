@@ -418,6 +418,14 @@ covers cells in the hub's own cluster. Replacing `secretRef` with ServiceAccount
 where the spoke trusts the hub cluster's issuer and no material is stored for the multi-cluster case
 either, is listed as an accepted risk below.
 
+### T-09 to T-15: agent callers
+
+Agent credential grants (ADR-019) add seven threats: a prompt-injected agent (T-09), a stolen
+agent token (T-10), self-approval and approver spoofing (T-11), privilege escalation through
+granted RBAC (T-12), replay (T-13), a wider hub identity in each spoke (T-14) and cleanup failure
+(T-15). Each, with its controls and residual risk, is in
+[Agent callers](agent-callers.md#threat-model-additions).
+
 ---
 
 ## Accepted risks
