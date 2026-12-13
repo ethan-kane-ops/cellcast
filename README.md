@@ -185,7 +185,7 @@ one printed here. See [SECURITY.md](./SECURITY.md) and [docs/releasing.md](docs/
 | | |
 | --- | --- |
 | [Docs site](https://ethan-kane-ops.github.io/cellcast/) | Getting started, concepts, operations, troubleshooting |
-| [Architecture](docs/architecture.md) | System shape, the placement path, and eleven decision records with the alternatives that were rejected |
+| [Architecture](docs/architecture.md) | System shape, the placement path, and eighteen decision records with the alternatives that were rejected |
 | [Threat model](docs/threat-model.md) | Trust boundaries, eight threats with mitigations, and the risks explicitly accepted |
 | [Extending](docs/extending.md) | Adding a CI platform the hub does not know, or a second way to mint |
 | [Examples](examples/) | A complete four-cell fleet and three policies, applyable as they are |
