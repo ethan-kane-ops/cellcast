@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/spf13/pflag"
+
 	"github.com/ethan-kane-ops/cellcast/internal/refusal"
 )
 
@@ -121,6 +123,37 @@ type placeRequest struct {
 	TTL        string `json:"ttl,omitempty"`
 	DryRun     bool   `json:"dryRun,omitempty"`
 	Explain    bool   `json:"explain,omitempty"`
+	// Resources is nil unless a resource flag was given, so a caller that
+	// names none sends the same request it always did.
+	Resources *resourcesRequest `json:"resources,omitempty"`
+}
+
+// resourcesRequest is what each replica requests and how many there are. The
+// quantities go to the hub as written; the hub parses and validates them, so
+// the client links no quantity parser.
+type resourcesRequest struct {
+	CPU      string `json:"cpu,omitempty"`
+	Memory   string `json:"memory,omitempty"`
+	Replicas int32  `json:"replicas,omitempty"`
+}
+
+// resourceFlags are the flags `place` and `policy test` share.
+type resourceFlags struct {
+	cpu, memory string
+	replicas    int32
+}
+
+func (r *resourceFlags) register(f *pflag.FlagSet) {
+	f.StringVar(&r.cpu, "cpu", "", "CPU each replica requests, as in a pod spec (500m, 2); refuses cells it cannot fit in")
+	f.StringVar(&r.memory, "memory", "", "memory each replica requests, as in a pod spec (512Mi, 2Gi); refuses cells it cannot fit in")
+	f.Int32Var(&r.replicas, "replicas", 0, "replicas the --cpu and --memory requests are multiplied by (default 1)")
+}
+
+func (r *resourceFlags) request() *resourcesRequest {
+	if r.cpu == "" && r.memory == "" && r.replicas == 0 {
+		return nil
+	}
+	return &resourcesRequest{CPU: r.cpu, Memory: r.memory, Replicas: r.replicas}
 }
 
 // Client talks to a cellcast hub.

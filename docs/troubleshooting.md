@@ -19,6 +19,7 @@ NoPolicy
 | `NoPermittedCells` | A policy matched, but its selector permits no registered cell | `permittedCells` against the cells' labels |
 | `NoEligibleCells` | Every permitted cell is `DRAINING`, or `DARK` without `--dark` | The cells' `spec.state` |
 | `CapacityUnknown` | Every permitted, eligible cell has stale or missing capacity | The agents |
+| `InsufficientCapacity` | The `--cpu`, `--memory` and `--replicas` asked for fit in no permitted, eligible cell | `--explain`, which gives each cell's free capacity; then the request, or the hub's `--fit-headroom-percent` |
 | `DarkNotPermitted` | `--dark` under a policy with `allowDarkTargeting: false` | The policy |
 | `ServiceAccountNotPermitted` | The policy's `mintAs` names a service account no permitted cell's `TrustConfig` lists | The policy's `ServiceAccountPermitted` condition, then `allowedServiceAccounts` on the cells' `TrustConfig`s |
 | `PlacementUnavailable` | The hub is running but cannot decide yet | Usually a replica still warming up. Retry |

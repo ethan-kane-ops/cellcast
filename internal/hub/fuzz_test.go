@@ -59,6 +59,22 @@ func FuzzPlacementRequestBody(f *testing.F) {
 	f.Add(`{"workload":"` + strings.Repeat("a", 8192) + `"}`)
 	f.Add(strings.Repeat(`{"workload":"a"}`, 100))
 	f.Add("{\"workload\":\"\x00\"}")
+	f.Add(`{"workload":"a","resources":{"cpu":"500m","memory":"1Gi","replicas":3}}`)
+	f.Add(`{"workload":"a","resources":{}}`)
+	f.Add(`{"workload":"a","resources":null}`)
+	f.Add(`{"workload":"a","resources":{"cpu":"-1"}}`)
+	f.Add(`{"workload":"a","resources":{"cpu":"9223372036854776"}}`)
+	f.Add(`{"workload":"a","resources":{"memory":"8Ei"}}`)
+	f.Add(`{"workload":"a","resources":{"memory":"1e30"}}`)
+	// Found by a campaign: an unbounded exponent costs seconds of CPU in the
+	// quantity parser.
+	f.Add(`{"workload":"a","resources":{"cpu":"92233720e36854776"}}`)
+	f.Add(`{"workload":"a","resources":{"memory":"1e-36854776"}}`)
+	f.Add(`{"workload":"a","resources":{"cpu":"0.0000001"}}`)
+	f.Add(`{"workload":"a","resources":{"cpu":"1","replicas":2147483647}}`)
+	f.Add(`{"workload":"a","resources":{"cpu":"1","replicas":-1}}`)
+	f.Add(`{"workload":"a","resources":{"replicas":3}}`)
+	f.Add(`{"workload":"a","resources":{"cpu":"1","gpu":"1"}}`)
 
 	// Reasons a client is contractually able to act on. A refusal carrying
 	// anything else is one the client records as Unknown and treats as an
@@ -73,9 +89,10 @@ func FuzzPlacementRequestBody(f *testing.F) {
 		k8s := fake.NewClientBuilder().WithScheme(scheme).
 			WithObjects(registeredCell("prod-euw1")).Build()
 
+		placer := &stubPlacer{decision: testDecision()}
 		srv := testServer(t,
 			WithClusterClient(k8s),
-			WithPlacer(&stubPlacer{decision: testDecision()}),
+			WithPlacer(placer),
 			WithMinter(&stubMinter{}),
 		)
 
@@ -99,6 +116,17 @@ func FuzzPlacementRequestBody(f *testing.F) {
 			if !slices.Contains(known, refusal.Reason(reason)) {
 				t.Fatalf("body %q was refused with reason %q, which is not in the wire contract", body, reason)
 			}
+		}
+
+		// Whatever reached the engine is in its units and its range: the fit
+		// arithmetic assumes non-negative values and a replica count of at
+		// least one whenever anything is requested.
+		got := placer.gotReq.Resources
+		if got.CPUMilli < 0 || got.MemoryBytes < 0 || got.Replicas < 0 {
+			t.Fatalf("body %q reached the engine with negative resources %+v", body, got)
+		}
+		if got.IsZero() != (got.Replicas == 0) {
+			t.Fatalf("body %q reached the engine with resources %+v; replicas must be set exactly when something is requested", body, got)
 		}
 
 		// The one that would matter. Everything above is a shape check; this is

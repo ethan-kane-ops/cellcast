@@ -72,6 +72,7 @@ API. Reaching it is a NetworkPolicy decision: `networkPolicy.enabled`.
 | hub.capacity.staleness | string | `"90s"` | How long an agent report stays usable. Past it the cell is Unknown and excluded from scoring rather than read as empty. |
 | hub.capacity.retention | string | `"1h"` | How long an Unknown entry is kept before being dropped, which is what keeps "went quiet" distinguishable from "was never here". |
 | hub.capacity.maxCells | int | `1000` | Bound on the in-memory capacity index. |
+| hub.capacity.fitHeadroomPercent | int | `0` | Percentage of each cell's allocatable CPU and memory that a placement naming resources may not use, 0 to 99. At 0 a cell is refused only when the replicas cannot fit in it at all. The check is against per-cell sums, so a margin covers capacity split across nodes too small for a replica. |
 | hub.warmupTimeout | string | `"90s"` | How long a starting replica waits for the fleet to report before it goes ready anyway. Agents heartbeat through the Service and a Service routes only to ready pods, so this wait cannot be unbounded. |
 | hub.drainDelay | string | `"5s"` | How long a terminating replica keeps serving while already reporting unready, so endpoint removal can propagate before the listener closes. |
 | hub.shutdownTimeout | string | `"20s"` | Bound on draining in-flight requests, measured from the end of drainDelay. |

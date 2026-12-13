@@ -65,7 +65,8 @@
           "properties": {
             "staleness": { "$ref": "#/definitions/duration" },
             "retention": { "$ref": "#/definitions/duration" },
-            "maxCells": { "type": "integer", "minimum": 1 }
+            "maxCells": { "type": "integer", "minimum": 1 },
+            "fitHeadroomPercent": { "type": "integer", "minimum": 0, "maximum": 99 }
           }
         },
         "leaderElection": {

@@ -78,6 +78,8 @@ One request, in order. Each step can reject, and the order is load-bearing.
    mint as also drops each cell whose `TrustConfig` does not list it (ADR-016).
 3. **Filter by eligibility.** From the permitted set, drop cells that are `DRAINING`, cells whose
    capacity is `Unknown`, and cells that are `DARK` unless the caller explicitly asked for dark.
+   When the caller stated the CPU and memory each replica requests, also drop cells those replicas
+   cannot fit in (ADR-017).
 4. **Score.** Of the survivors, pick one: least-loaded by default, round-robin as an alternative,
    chosen by policy rather than by the caller. Ties break deterministically.
 5. **Mint.** Request a short-lived credential scoped to the chosen cell and the workload's
@@ -93,8 +95,9 @@ debug build. `--dry-run` runs 1 through 4 and stops before 5.
 A refusal carries a machine-readable `reason` alongside its message, and the status code separates
 refusals a caller must not retry from ones that may clear on their own. `NoPolicy`,
 `DarkNotPermitted` and `ServiceAccountNotPermitted` are 403 and never become a yes. `NoPermittedCells` is 409, because retrying cannot
-fix a selector that matches nothing. `NoEligibleCells` and `CapacityUnknown` are 503, because a
-draining cell comes back and an agent starts reporting again. The client's fallback stance is built
+fix a selector that matches nothing. `NoEligibleCells`, `CapacityUnknown` and
+`InsufficientCapacity` are 503, because a draining cell comes back, an agent starts reporting again
+and committed capacity is released. The client's fallback stance is built
 on that split, so a client never has to match on prose to find it.
 
 ## Decision records
@@ -117,6 +120,7 @@ on that split, so a client never has to match on prose to find it.
 | [ADR-014](#adr-014-a-replica-relays-each-capacity-report-to-the-others) | Capacity across replicas | The replica an agent reached relays each report it accepts to the others, with the agent's own token, and each checks it again | A connection per heartbeat, the agent reporting to every replica, capacity in the API server |
 | [ADR-015](#adr-015-registry-writes-through-the-api-need-a-configured-admin) | Registry writes over HTTP | A hub-configured list of admin identities, issuer and subject, empty by default | Any authenticated caller, impersonating the caller to the API server, an admin policy CRD |
 | [ADR-016](#adr-016-a-policy-chooses-the-identity-it-mints-as-from-a-list-the-cell-owns) | Minted identity | A policy may name a service account; the cell's `TrustConfig` lists which ones it may name, and an unlisted one is refused at placement | One account per cell for every policy, a `TrustConfig` per policy, the policy naming any account |
+| [ADR-017](#adr-017-a-cell-the-workload-cannot-fit-is-refused-on-per-cell-sums) | Workload fit | An optional request per replica, checked against each cell's sums, with operator headroom defaulting to 0 | Per-node capacity in the report, a fit check folded into the score, a non-zero default headroom |
 
 ---
 
@@ -299,6 +303,7 @@ recorded at the first one that refuses it:
 | `serviceaccount` | the policy names a service account the cell's `TrustConfig` does not list (ADR-016); runs only for such a policy |
 | `state` | the cell is `DRAINING`, or `DARK` without a permitted dark-targeting request |
 | `capacity` | the cell has never reported, or its report is stale and it is `Unknown` |
+| `fit` | the request named resources and the replicas do not fit in the cell's free capacity (ADR-017) |
 
 Permission is first so that a rejection can never disclose the state or utilisation of a cell the
 caller may not reach. Every registered cell appears in the trace exactly once with its verdict, which
@@ -312,9 +317,10 @@ answer is stable, and logged so the ambiguity is visible rather than silently re
 **Targeting a dark cell without permission is refused, not downgraded.** Silently turning a QA smoke
 test into an ordinary placement lands it on a live cell, which is the opposite of what was asked for.
 
-**Four distinguishable refusals**, because they call for different operator action and different
+**Five distinguishable refusals**, because they call for different operator action and different
 client behaviour: no matching policy, policy permits no registered cell, no permitted cell is
-accepting, and no permitted cell has usable capacity. Collapsing them would make an authorization
+accepting, no permitted cell has usable capacity, and the requested resources fit in no permitted
+cell. Collapsing them would make an authorization
 refusal indistinguishable from a fleet-wide capacity blackout.
 
 ---
@@ -362,6 +368,7 @@ both the hub and the client so the two cannot drift apart:
 | `NoPolicy`, `DarkNotPermitted`, `ServiceAccountNotPermitted`, `NoPermittedCells` | 403, 409 | No. Authorization. A flag must not be a way around policy |
 | `InvalidRequest` | 400 | No. A fallback would hide the typo and deploy anyway |
 | `NoEligibleCells`, `CapacityUnknown` | 503 | Yes. The caller is permitted and the hub cannot rank |
+| `InsufficientCapacity` | 503 | Yes. The caller is permitted, and the fit check is approximate (ADR-017) |
 | `PlacementUnavailable` | 503 | Yes. The hub is up and cannot decide |
 | `RateLimited` | 429 | Yes. The hub declined before evaluating any policy, and a stance never yields a credential |
 | `MintUnavailable`, `MintFailed` | 503 | No. Minting never falls back |
@@ -879,6 +886,53 @@ a second reference keyed on the policy, which is the allow-list with worse ergon
 caller would receive a credential with different permissions from the one its policy describes,
 which is the failure this record exists to stop, reached silently.
 
+### ADR-017: a cell the workload cannot fit is refused, on per-cell sums
+
+**Status:** accepted. Extends ADR-005.
+
+**Context.** `LeastLoaded` ranks cells by the share of allocatable already committed. It does not
+know how big the workload is, so a small cell at 40% beats a large one at 60% even when the deploy
+needs more than the small cell has left. The pods then sit `Pending` in a cell the hub chose.
+
+**Decision.** A placement request may carry the CPU and memory each replica requests, in the
+quantities a pod spec uses, and a replica count. A filter stage, `fit`, runs after
+`capacity` and refuses a cell when, on any dimension the request names, committed plus replicas
+times the request exceeds allocatable less a headroom percentage. Headroom is a hub setting,
+`--fit-headroom-percent`, defaulting to 0. A request that names no resources skips the stage, so
+every existing caller is placed as before.
+
+**The check is necessary, not sufficient.** The agent reports per-cell sums (ADR-002), so the hub
+cannot see that free capacity is split across nodes each too small for one replica. A cell that
+passes may still fail to schedule. A cell that fails cannot take the replicas under any arrangement,
+because the sum of free capacity is an upper bound on what any node can offer. Taints, affinity and
+extended resources are out of scope for the same reason: they are per-node questions.
+
+**Headroom defaults to 0 so that a refusal is a fact.** At 0 every `fit` refusal is a cell the
+workload cannot fit. A non-zero default would trade that for a guess about fragmentation the hub
+cannot measure, and the cost of a wrong guess is a refused deploy, which is worse than a pending pod
+the scheduler explains. An operator who knows their node sizes can buy a margin.
+
+**Fit refusals are their own outcome.** A cell refused on fit reported fresh capacity, so it does
+not degrade a decision's `confidence`. When every eligible cell is refused on fit the refusal is
+`InsufficientCapacity`, distinct from `CapacityUnknown`; if any eligible cell was `Unknown`, the
+answer stays `CapacityUnknown`, because the hub cannot claim the workload fits nowhere when it could
+not see one of the cells. A declared fallback stance may answer `InsufficientCapacity` (ADR-006):
+the caller is permitted, and a stance that lands on a full cell costs pending pods, never an
+unauthorised cell.
+
+**The client parses nothing.** Quantities travel as strings and the hub validates them, so the
+client links no quantity parser. The hub bounds a quantity's exponent before parsing it, because
+`resource.ParseQuantity` and comparisons on its result take seconds of CPU for an exponent in the
+millions.
+
+**Rejected: per-node capacity in the report.** It would answer the sufficiency question for CPU and
+memory, and still not for taints, affinity or topology spread, which only the spoke's scheduler can
+evaluate. It would multiply the report by the node count and put node names on the hub for little
+gain over what the scheduler reports on its own.
+
+**Rejected: folding fit into the score.** A cell that cannot take the workload is not a worse
+choice, it is not a choice. Scoring it would still return it when it is the only permitted cell.
+
 ### Deployment
 
 Two charts, not one: `charts/cellcast` installs the hub into the hub cluster and
@@ -929,6 +983,7 @@ Capacity is not a resource. It lives in memory, per ADR-002.
 | Agent cannot reach the hub | Retries with jittered backoff, buffering nothing; the cell goes `Unknown` rather than being scored on stale numbers |
 | Cell names no reporter | No capacity is accepted for it, so it stays `Unknown` and is never scored (ADR-009) |
 | All candidate cells `Unknown` | Placement fails closed with a distinct error |
+| The requested resources fit in no permitted cell | Refused with `InsufficientCapacity`, which a stance may answer (ADR-017) |
 | Caller JWT invalid or unverifiable | Reject, with a structured reason that is logged and metered |
 | JWKS endpoint unreachable | Serve from cache; never fall back to accepting unverified tokens |
 | No matching `PlacementPolicy` | Reject. There is no "any cell" fallback |
