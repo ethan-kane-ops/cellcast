@@ -554,6 +554,7 @@ release-notes tag=version:
     else
         git cliff --tag "{{tag}}" --unreleased --strip all
     fi
+    printf '\n## Upgrading\n\nUpgrade the hub first, then the cells: see [Upgrading](https://ethan-kane-ops.github.io/cellcast/upgrading/).\n'
 
 # Every release step, publishing nothing
 release-check: check
@@ -672,6 +673,13 @@ release tag: (_release-guard tag)
     notes=$(mktemp)
     trap 'rm -f "$notes"' EXIT
     just release-notes "{{tag}}" > "$notes"
+    # A release body is the one place a reader learns what changed, and an
+    # empty one publishes silently. Refuse before anything reaches GitHub.
+    if ! grep -q '^- ' "$notes"; then
+        echo "release notes for {{tag}} list no changes; refusing to publish an empty release" >&2
+        exit 1
+    fi
+    echo "release notes: $(wc -c < "$notes" | tr -d ' ') bytes, $(grep -c '^- ' "$notes") entries"
     goreleaser release --clean --release-notes "$notes"
     # Last, and it can fail the release after everything is published, which is
     # deliberate. A release whose signatures do not match the documented
