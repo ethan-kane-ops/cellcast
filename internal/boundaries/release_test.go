@@ -598,3 +598,28 @@ func TestTheReleaseTagIsSignedAndNotMerelyAnnotated(t *testing.T) {
 		t.Error("nothing in the justfile signs the release tag")
 	}
 }
+
+// TestEveryChartHasItsOwnArtifactHubMetadata holds chart-push to what Artifact
+// Hub needs: each chart is a separate OCI repository there, registered with
+// its own ID. A missing file fails the release after the chart is already
+// public, and a copied ID claims one listing for both charts.
+func TestEveryChartHasItsOwnArtifactHubMetadata(t *testing.T) {
+	seen := map[string]string{}
+	for _, chart := range chartsInRepo {
+		var meta struct {
+			RepositoryID string `json:"repositoryID"`
+		}
+		path := filepath.Join("artifacthub", chart, "artifacthub-repo.yml")
+		if err := yaml.Unmarshal([]byte(readRepoFile(t, path)), &meta); err != nil {
+			t.Fatalf("parsing %s: %v", path, err)
+		}
+		if meta.RepositoryID == "" {
+			t.Errorf("%s has no repositoryID", path)
+			continue
+		}
+		if other, dup := seen[meta.RepositoryID]; dup {
+			t.Errorf("%s and %s share repositoryID %s; each chart is its own Artifact Hub repository", chart, other, meta.RepositoryID)
+		}
+		seen[meta.RepositoryID] = chart
+	}
+}
