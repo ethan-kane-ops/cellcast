@@ -122,6 +122,7 @@ func (c *Client) get(ctx context.Context, path string, query url.Values, out any
 		return fmt.Errorf("calling the hub: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	c.warnOnSkew(resp)
 
 	if resp.StatusCode != http.StatusOK {
 		var body struct {

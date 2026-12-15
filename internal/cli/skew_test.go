@@ -131,3 +131,18 @@ func TestSkewWarnsOnARefusal(t *testing.T) {
 		t.Errorf("warning = %q, want it to name both versions", out)
 	}
 }
+
+// TestSkewWarnsOnAFleetRead holds the read verbs to the same rule as place:
+// they share the hub, so they share the warning.
+func TestSkewWarnsOnAFleetRead(t *testing.T) {
+	srv := versionedHub(t, "v0.5.0", http.StatusOK, map[string]any{"cells": []any{}})
+	var warn bytes.Buffer
+	c := &Client{hub: srv.URL, token: "caller-token", http: srv.Client(), version: "v0.6.0", warn: &warn}
+
+	if _, err := c.Cells(t.Context(), "", ""); err != nil {
+		t.Fatalf("Cells() = %v, want success despite the skew", err)
+	}
+	if out := warn.String(); !strings.Contains(out, "v0.6.0") || !strings.Contains(out, "v0.5.0") {
+		t.Errorf("warning = %q, want it to name both versions", out)
+	}
+}
