@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/ethan-kane-ops/cellcast/internal/hub/metrics"
+	"github.com/ethan-kane-ops/cellcast/internal/version"
 )
 
 // middleware wraps a handler.
@@ -40,6 +41,20 @@ func requestID(next http.Handler) http.Handler {
 		w.Header().Set("X-Request-Id", id)
 		ctx := context.WithValue(r.Context(), requestIDContextKey{}, id)
 		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+// stampVersion names the hub's version on the response, so a client notices
+// skew without a second round trip.
+//
+// Inside authentication, like GET /api/v1/version: an anonymous caller learns
+// no more about the build than it could before. A token the hub refuses is not
+// a symptom of skew, so the 401 losing the header costs nothing.
+func stampVersion(next http.Handler) http.Handler {
+	v := version.Get().Version
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(version.Header, v)
+		next.ServeHTTP(w, r)
 	})
 }
 
