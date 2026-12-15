@@ -13,6 +13,23 @@ the previous release's, so every value added since then is missing and the chart
 passes an empty flag. Helm 3.14 added `--reset-then-reuse-values` for installs that were never given
 a values file.
 
+## Client and hub versions
+
+The client and the hub are released together and deployed apart, so a pipeline can run a `cellcast`
+binary from a different release than the hub it calls. Every authenticated API response names the
+hub's release in an `X-Cellcast-Version` header. When its major or minor version differs from the
+client's, the client prints one warning on stderr naming both, and carries on: a request the hub
+understands still succeeds.
+
+```text
+warning: cellcast client v0.6.0 and hub v0.5.0 are different releases; requests may fail or lose fields until they match
+```
+
+A client newer than the hub can send a field the hub does not know. The hub refuses it with
+`InvalidRequest` and names the field, rather than ignoring it and acting on a request it only half
+read. Upgrade the hub, or pin the pipeline's client to the hub's release. A client built from source
+(`dev`) never warns.
+
 ## From a release that does not relay capacity
 
 Replicas relay each agent's reports to one another ([high availability](high-availability.md)).

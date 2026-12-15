@@ -26,7 +26,7 @@ NoPolicy
 | `PlacementUnavailable` | The hub is running but cannot decide yet | Usually a replica still warming up. Retry |
 | `RateLimited` | This caller asked for more placements than its share | A retry loop in the pipeline. `Retry-After` says when to ask again |
 | `MintUnavailable` / `MintFailed` | The decision was made and the credential was not | The cell's `TrustConfig` |
-| `InvalidRequest` | The request itself was malformed | The client's arguments |
+| `InvalidRequest` | The request itself was malformed | The client's arguments. A message naming a field the hub "does not know" almost always means a client newer than the hub; see [upgrading](upgrading.md#client-and-hub-versions) |
 
 `NoPolicy` is the one to start from the caller's side:
 

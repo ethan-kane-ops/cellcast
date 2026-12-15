@@ -268,6 +268,7 @@ func (s *Server) apiHandler() http.Handler {
 		recoverPanic(s.log),
 		logging(s.log),
 		authenticate(tracedAuthenticator{s.authn}, s.log, s.metrics),
+		stampVersion,
 	)
 }
 
