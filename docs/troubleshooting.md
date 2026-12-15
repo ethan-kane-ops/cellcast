@@ -26,7 +26,7 @@ NoPolicy
 | `PlacementUnavailable` | The hub is running but cannot decide yet | Usually a replica still warming up. Retry |
 | `RateLimited` | This caller asked for more placements than its share | A retry loop in the pipeline. `Retry-After` says when to ask again |
 | `MintUnavailable` / `MintFailed` | The decision was made and the credential was not | The cell's `TrustConfig` |
-| `InvalidRequest` | The request itself was malformed | The client's arguments |
+| `InvalidRequest` | The request itself was malformed | The client's arguments. A message naming a field the hub "does not know" almost always means a client newer than the hub; see [upgrading](upgrading.md#client-and-hub-versions) |
 
 `NoPolicy` is the one to start from the caller's side:
 
@@ -107,7 +107,30 @@ working. See [getting started](getting-started.md).
 
 ## A cell never gets placements
 
-Ask what the hub thinks of it:
+Ask the hub what it has registered and how loaded each cell is. Both commands
+take the same `--hub` and identity token as `place`, and need no kubectl:
+
+```console
+$ cellcast cells
+NAME       STATE     OBSERVED  PROVIDER  ENDPOINT                       LABELS
+prod-euw1  LIVE      LIVE      eks       https://prod-euw1.example.com  env=prod,region=euw1
+prod-euw2  LIVE      LIVE      eks       https://prod-euw2.example.com  env=prod,region=euw2
+
+$ cellcast capacity
+CELL       HEALTH   UTILISATION  CPU       MEMORY         PODS     NODES  REPORTED
+prod-euw1  Fresh    42%          5.0/12.0  20.0Gi/48.0Gi  41/330   3      12s ago
+prod-euw2  Unknown  -            9.2/12.0  37.0Gi/48.0Gi  188/330  3      4m0s ago
+
+a cell not heard from within 1m30s is Unknown and excluded from placement
+```
+
+`Unknown` means the agent reported once and stopped: look at the agent, not
+the hub. A registered cell missing from `cellcast capacity` altogether has
+never had a report accepted; the list below applies. `--json` on either
+command gives the same answer for a script, and `cellcast cells -l env=prod`
+filters with the selector syntax kubectl uses.
+
+The same from the hub cluster:
 
 ```console
 $ kubectl -n cellcast-system get cluster prod-euw2

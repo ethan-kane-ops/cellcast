@@ -16,10 +16,10 @@ It is a separate listener from the API (`:8080`) and from the probes (`:8081`), 
 controller-runtime's own collectors alongside cellcast's, because both register with the same
 process-wide registry. There is no fourth port and no second registry.
 
-**The endpoint is unauthenticated.** What it discloses is cell names, policy names, per-cell
-utilisation and refusal counts. None of that is credential material and none of it is anything an
-authenticated caller cannot already read through `GET /api/v1/clusters`, but reaching the port is still a
-decision to make: bind it to the pod network only and let a NetworkPolicy say who may scrape it. The
+**The endpoint is unauthenticated.** What it discloses is cell names, per-cell utilisation, policy
+names and refusal counts. None of that is credential material. The cells and their utilisation are
+what any authenticated caller already reads with `cellcast cells` and `cellcast capacity`; policy
+names and refusal counts are only here. Reaching the port is still a decision to make: bind it to the pod network only and let a NetworkPolicy say who may scrape it. The
 hub chart ships that policy along with the `ServiceMonitor`. Recorded as an accepted risk in [the
 threat model](threat-model.md).
 

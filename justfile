@@ -332,6 +332,13 @@ chart-push: chart-package
         echo "==> pushing $f to {{chart_repo}}"
         helm push "$f" {{chart_repo}}
     done
+    # Artifact Hub reads an OCI repository's metadata, the repositoryID that
+    # proves ownership, from the artifacthub.io tag beside the chart rather
+    # than from the git repository. Only the cellcast chart is registered there.
+    echo "==> pushing Artifact Hub metadata to {{registry}}/{{owner}}/charts/cellcast:artifacthub.io"
+    oras push "{{registry}}/{{owner}}/charts/cellcast:artifacthub.io" \
+        --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
+        artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml
 
 # Set the version both charts declare, and regenerate the changelog for it
 release-version tag:
