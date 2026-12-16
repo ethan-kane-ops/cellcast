@@ -1,6 +1,7 @@
 # Alerting rules for cellcast-hub.
 #
-# Five rules, each for a failure that is silent without one. Everything else a
+# Five rules for placement and four for agent grants, each for a failure
+# that is silent without one. Everything else a
 # dashboard shows is something an operator goes looking for; these are the ones
 # that have to come and find them.
 #
@@ -140,3 +141,58 @@ spec:
               The hub is refusing every request because no trusted OIDC issuer
               is configured. It is healthy and ready, and it will authorize
               nothing until --oidc-issuer is set.
+
+    # Agent grants (docs/agent-callers.md). The first two are the failures
+    # that leave access in place after it should have ended; the last two are
+    # what a prompt-injected or misbehaving agent looks like from the hub.
+    - name: cellcast.grants
+      rules:
+        - alert: CellcastGrantAccountsPastExpiry
+          expr: max(cellcast_grant_stale_spoke_accounts) > 0
+          for: 10m
+          labels:
+            severity: critical
+          annotations:
+            summary: "cellcast grant accounts are outliving their grants"
+            description: >-
+              The last sweep found {{ $value }} grant accounts in cells past
+              their expiry. Their tokens may still work. The reaper runs on the
+              hub replica holding the controller lease; check its log for
+              grant-cleanup failures and whether it can reach the cells.
+
+        - alert: CellcastGrantCleanupFailing
+          expr: sum(increase(cellcast_grant_events_total{event="grant-cleanup",outcome="refused"}[15m])) > 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "cellcast cannot remove ended grants from their cells"
+            description: >-
+              Cleanup of ended grants has been failing for fifteen minutes. The
+              records keep their finalizer and are retried, and the sweep is the
+              backstop, but until one succeeds the grants' bindings remain.
+
+        - alert: CellcastGrantSelfApprovalAttempted
+          expr: sum(increase(cellcast_grant_events_total{reason="SelfApproval"}[15m])) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: "a requester tried to approve its own cellcast grant"
+            description: >-
+              The hub refused it. An agent identity attempting a decision is
+              not something a correctly built agent does; read the
+              grant-decision records in the audit trail for who and which grant.
+
+        - alert: CellcastGrantApprovalsSlow
+          expr: |
+            histogram_quantile(0.9, sum by (le) (rate(cellcast_grant_approval_wait_seconds_bucket[1h]))) > 600
+          for: 30m
+          labels:
+            severity: info
+          annotations:
+            summary: "cellcast grants are waiting over ten minutes for a decision"
+            description: >-
+              Most pending grants are waiting more than ten minutes for an
+              approver. Either nobody is being asked, which is the Slack
+              channel or its token, or approvers are answering late enough that
+              agents are expiring their own requests.

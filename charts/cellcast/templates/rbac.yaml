@@ -29,6 +29,19 @@ rules:
   - apiGroups: ["cellcast.io"]
     resources: ["clusters/status", "placementpolicies/status", "trustconfigs/status"]
     verbs: ["get", "update", "patch"]
+  # Agent grants (docs/agent-callers.md). Policies are operator-written and the
+  # hub only reads them. Grants are written by the hub: created on request,
+  # their status moved on decision, their finalizer removed once the cell is
+  # clean, and deleted after retention. A grant holds a decision, never a token.
+  - apiGroups: ["cellcast.io"]
+    resources: ["agentpolicies"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["cellcast.io"]
+    resources: ["credentialgrants"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["cellcast.io"]
+    resources: ["credentialgrants/status"]
+    verbs: ["get", "update", "patch"]
   # Read-only, and only in the registry namespace. This is how the hub reads the
   # credential a TrustConfig references. It is fetched at the moment it is used
   # and never cached, which is why there is no watch here.

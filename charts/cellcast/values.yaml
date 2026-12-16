@@ -78,6 +78,28 @@ hub:
     # so a margin covers capacity split across nodes too small for a replica.
     fitHeadroomPercent: 0
 
+  # Agent credential grants (docs/agent-callers.md). Mounting the routes opens
+  # nothing by itself: with no AgentPolicy every request is refused, and with no
+  # TrustConfig carrying spec.kubernetes.grants no cell can be targeted.
+  grants:
+    # -- Grant API requests a second one caller may make, per replica. 0 turns
+    # the limit off.
+    ratePerSecond: 2
+    # -- Grant API requests one caller may make at once.
+    burst: 10
+    # -- How often the leader expires grants and cleans their cells.
+    reapInterval: 10s
+    # -- How long a finished grant record is kept for reading.
+    retention: 24h
+    slack:
+      # -- Secret with the keys `signingSecret` and `botToken`. Empty turns
+      # Slack approvals off, and the callback route is then not mounted.
+      existingSecret: ""
+      # -- Channel approval requests are posted to. Required with existingSecret.
+      channel: ""
+      # -- Slack Web API base URL.
+      apiURL: https://slack.com/api
+
   # -- How long a starting replica waits for the fleet to report before it goes
   # ready anyway. Agents heartbeat through the Service and a Service routes only
   # to ready pods, so this wait cannot be unbounded.

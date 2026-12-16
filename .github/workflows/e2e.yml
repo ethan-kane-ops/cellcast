@@ -37,6 +37,9 @@ jobs:
           - verify-e2e
           # Three cells, three agents, and one dropping out of scoring.
           - verify-agent
+          # An agent grant issued, approved, checked by SelfSubjectAccessReview,
+          # revoked and expired across a hub cluster and a cell.
+          - verify-grants
           # Both charts installed for real, which is the only check that the
           # image the Dockerfile builds runs under the chart that ships it.
           - verify-chart

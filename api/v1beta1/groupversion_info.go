@@ -44,6 +44,8 @@ func addKnownTypes(s *runtime.Scheme) error {
 		&PlacementPolicy{}, &PlacementPolicyList{},
 		&TrustConfig{}, &TrustConfigList{},
 		&WorkloadPlacement{}, &WorkloadPlacementList{},
+		&AgentPolicy{}, &AgentPolicyList{},
+		&CredentialGrant{}, &CredentialGrantList{},
 	)
 	metav1.AddToGroupVersion(s, GroupVersion)
 	return nil

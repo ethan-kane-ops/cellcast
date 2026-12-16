@@ -69,6 +69,25 @@
             "fitHeadroomPercent": { "type": "integer", "minimum": 0, "maximum": 99 }
           }
         },
+        "grants": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ratePerSecond": { "type": "number", "minimum": 0 },
+            "burst": { "type": "integer", "minimum": 1 },
+            "reapInterval": { "$ref": "#/definitions/duration" },
+            "retention": { "$ref": "#/definitions/duration" },
+            "slack": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "existingSecret": { "type": "string" },
+                "channel": { "type": "string" },
+                "apiURL": { "type": "string", "pattern": "^https://" }
+              }
+            }
+          }
+        },
         "leaderElection": {
           "type": "object",
           "properties": {

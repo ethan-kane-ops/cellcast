@@ -46,6 +46,7 @@ nav:
       - Architecture: architecture.md
       - Placement Policy: placement-policy.md
       - Token Brokering: token-brokering.md
+      - Agent Callers: agent-callers.md
   - Operating:
       - High Availability: high-availability.md
       - Upgrading: upgrading.md

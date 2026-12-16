@@ -35,6 +35,8 @@ var crdNames = []string{
 	"placementpolicies.cellcast.io",
 	"trustconfigs.cellcast.io",
 	"workloadplacements.cellcast.io",
+	"agentpolicies.cellcast.io",
+	"credentialgrants.cellcast.io",
 }
 
 var (
