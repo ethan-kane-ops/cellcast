@@ -29,6 +29,8 @@ issues. There is no secret to configure.`,
 	cmd.AddCommand(newPlaceCmd())
 	cmd.AddCommand(newPolicyCmd())
 	cmd.AddCommand(newCellCmd())
+	cmd.AddCommand(newCellsCmd())
+	cmd.AddCommand(newCapacityCmd())
 	cmd.AddCommand(newGrantCmd(), newDecisionCmd("approve"), newDecisionCmd("deny"))
 	cmd.AddCommand(version.NewCommand())
 	return cmd

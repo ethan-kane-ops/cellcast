@@ -332,6 +332,17 @@ chart-push: chart-package
         echo "==> pushing $f to {{chart_repo}}"
         helm push "$f" {{chart_repo}}
     done
+    # Artifact Hub reads an OCI repository's metadata, the repositoryID that
+    # proves ownership, from the artifacthub.io tag beside each chart rather
+    # than from the git repository. Each chart is its own Artifact Hub
+    # repository with its own ID, kept in artifacthub/<chart>/. The subshell
+    # keeps the layer's file name artifacthub-repo.yml.
+    for c in {{chart_names}}; do
+        echo "==> pushing Artifact Hub metadata to {{registry}}/{{owner}}/charts/$c:artifacthub.io"
+        (cd "artifacthub/$c" && oras push "{{registry}}/{{owner}}/charts/$c:artifacthub.io" \
+            --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
+            artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml)
+    done
 
 # Set the version both charts declare, and regenerate the changelog for it
 release-version tag:
@@ -543,6 +554,7 @@ release-notes tag=version:
     else
         git cliff --tag "{{tag}}" --unreleased --strip all
     fi
+    printf '\n## Upgrading\n\nUpgrade the hub first, then the cells: see [Upgrading](https://ethan-kane-ops.github.io/cellcast/upgrading/).\n'
 
 # Every release step, publishing nothing
 release-check: check
@@ -661,6 +673,13 @@ release tag: (_release-guard tag)
     notes=$(mktemp)
     trap 'rm -f "$notes"' EXIT
     just release-notes "{{tag}}" > "$notes"
+    # A release body is the one place a reader learns what changed, and an
+    # empty one publishes silently. Refuse before anything reaches GitHub.
+    if ! grep -q '^- ' "$notes"; then
+        echo "release notes for {{tag}} list no changes; refusing to publish an empty release" >&2
+        exit 1
+    fi
+    echo "release notes: $(wc -c < "$notes" | tr -d ' ') bytes, $(grep -c '^- ' "$notes") entries"
     goreleaser release --clean --release-notes "$notes"
     # Last, and it can fail the release after everything is published, which is
     # deliberate. A release whose signatures do not match the documented

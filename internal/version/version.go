@@ -15,6 +15,11 @@ var (
 	date    = "unknown"
 )
 
+// Header is the response header a hub names its version in, on every
+// authenticated API response. Client and hub ship together and deploy apart;
+// reading the header lets a client notice drift without asking separately.
+const Header = "X-Cellcast-Version"
+
 // Info describes the running build.
 type Info struct {
 	Version   string `json:"version"`

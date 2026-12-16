@@ -1,14 +1,16 @@
 [tools]
 # Both charts are part of the deliverable, so the tools that lint and document
 # them are pinned with the rest of the toolchain rather than assumed.
-helm = "latest"
-helm-docs = "latest"
+helm = "4.3.2"
+helm-docs = "1.14.2"
 # The release attaches an SBOM to every artifact, so the tool that produces one
 # is part of the toolchain rather than something a release host might have.
 syft = "latest"
+# Pushes the Artifact Hub repository metadata beside the published chart.
+oras = "1.4.0"
 go = "1.26.12"
 # The docs site is built with `just docs-build`, and CI runs that same recipe
 # rather than a second pip invocation that could resolve differently.
 uv = "latest"
-golangci-lint = "latest"
+golangci-lint = "2.15.0"
 just = "latest"

@@ -23,6 +23,7 @@ import (
 	"github.com/ethan-kane-ops/cellcast/internal/hub/identity"
 	"github.com/ethan-kane-ops/cellcast/internal/hub/placement"
 	"github.com/ethan-kane-ops/cellcast/internal/refusal"
+	"github.com/ethan-kane-ops/cellcast/internal/version"
 )
 
 // maxPlacementBytes bounds a placement request body.
@@ -323,7 +324,7 @@ func (s *Server) handlePlacement(w http.ResponseWriter, r *http.Request) {
 		// The decode error itself is not audited: it is derived from the body,
 		// and the body of a placement request is the one thing on this route
 		// that is caller-controlled prose.
-		refuse(http.StatusBadRequest, refusal.InvalidRequest, "request body is not valid placement JSON", nil)
+		refuse(http.StatusBadRequest, refusal.InvalidRequest, decodeRefusalMessage(err), nil)
 		return
 	}
 	rec.Workload, rec.TargetedDark = req.Workload, req.TargetDark
@@ -662,4 +663,26 @@ func (s *Server) clusterByName(ctx context.Context, name string) (*cellcastv1bet
 		return nil, fmt.Errorf("reading cell %s: %w", name, err)
 	}
 	return &cl, nil
+}
+
+// decodeRefusalMessage says why a placement body did not decode.
+//
+// An unknown field is called out because between two cellcast components it
+// is almost always a client newer than the hub, and "not valid JSON" sends the
+// reader looking at a body that is perfectly valid. The field name goes back to
+// the caller who sent it and nowhere else: the audit record never sees it.
+func decodeRefusalMessage(err error) string {
+	if field, ok := unknownField(err); ok {
+		return fmt.Sprintf("request has a field this hub does not know: %s "+
+			"(hub version %s; a client newer than the hub sends fields the hub cannot read)",
+			field, version.Get().Version)
+	}
+	return "request body is not valid placement JSON"
+}
+
+// unknownField extracts the field name from DisallowUnknownFields' error.
+// encoding/json has no typed error for it, so the message is the contract;
+// TestUnknownFieldNamesTheSkew fails if the standard library changes it.
+func unknownField(err error) (string, bool) {
+	return strings.CutPrefix(err.Error(), "json: unknown field ")
 }

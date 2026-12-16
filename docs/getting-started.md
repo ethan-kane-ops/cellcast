@@ -186,7 +186,19 @@ helm install cellcast-agent oci://ghcr.io/ethan-kane-ops/charts/cellcast-agent \
 ```
 
 `cellName` must match the `Cluster` above. Within one heartbeat interval the
-hub is scoring the cell.
+hub is scoring the cell, which the client shows with any identity token the hub
+trusts:
+
+```console
+$ cellcast capacity --hub https://cellcast.example.com
+CELL       HEALTH  UTILISATION  CPU      MEMORY        PODS    NODES  REPORTED
+prod-euw1  Fresh   12%          1.4/8.0  3.1Gi/32.0Gi  27/220  2      8s ago
+
+a cell not heard from within 1m30s is Unknown and excluded from placement
+```
+
+`cellcast cells` lists what is registered. A cell there and missing here has
+not reported: see [troubleshooting](troubleshooting.md#a-cell-never-gets-placements).
 
 Until a cell reports, it has no capacity, so it is **excluded** from scoring
 rather than treated as empty. A naive least-loaded ranking reads a missing entry

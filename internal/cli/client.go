@@ -6,14 +6,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/pflag"
 
 	"github.com/ethan-kane-ops/cellcast/internal/refusal"
+	"github.com/ethan-kane-ops/cellcast/internal/version"
 )
 
 // ErrNoToken means no caller identity token was supplied.
@@ -179,6 +182,13 @@ type Client struct {
 	hub   string
 	token string
 	http  *http.Client
+
+	// version is this client's release, compared with the one the hub names.
+	version string
+	// warn receives the skew warning; stderr, so it never mixes with output
+	// a pipeline parses.
+	warn     io.Writer
+	skewOnce sync.Once
 }
 
 // NewClient builds a hub client.
@@ -205,9 +215,11 @@ func NewClient(hub, tokenFile string, timeout time.Duration) (*Client, error) {
 	}
 
 	return &Client{
-		hub:   strings.TrimRight(hub, "/"),
-		token: token,
-		http:  &http.Client{Timeout: timeout},
+		hub:     strings.TrimRight(hub, "/"),
+		token:   token,
+		http:    &http.Client{Timeout: timeout},
+		version: version.Get().Version,
+		warn:    os.Stderr,
 	}, nil
 }
 
@@ -238,6 +250,7 @@ func (c *Client) Place(ctx context.Context, req placeRequest) (*Placement, error
 		return nil, fmt.Errorf("calling the hub: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	c.warnOnSkew(resp)
 
 	if resp.StatusCode != http.StatusOK {
 		ref := &Refusal{Status: resp.StatusCode}

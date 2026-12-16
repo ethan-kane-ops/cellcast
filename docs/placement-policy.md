@@ -240,10 +240,10 @@ Before relying on a policy, ask what it does:
 $ cellcast place --workload checkout-api --dry-run --explain
 would place checkout-api on prod-euw1 (policy app-prod, LeastLoaded, confidence high)
 
-CELL        ADMITTED  STAGE       REASON                                        UTILISATION
-prod-euw1   yes                                                                 0.42
-prod-euw2   yes                                                                 0.77
-dev-euw1    no        permission  cell is not permitted by this caller's policy  0.01
+CELL       VERDICT   STAGE       UTILISATION  DETAIL
+prod-euw1  chosen                42%
+prod-euw2  eligible              77%
+dev-euw1   refused   permission               cell is not permitted by this caller's policy
 ```
 
 The `STAGE` column says where a cell dropped out:
@@ -251,6 +251,7 @@ The `STAGE` column says where a cell dropped out:
 | Stage | Meaning |
 |---|---|
 | `permission` | The policy's `permittedCells` does not select it |
+| `serviceaccount` | The account `mintAs` names is not on the cell's `allowedServiceAccounts` |
 | `state` | It is `DRAINING`, or `DARK` without a dark-targeting request |
 | `capacity` | Its capacity is stale or missing, so it cannot be ranked |
 | `fit` | The resources the caller asked for do not fit in it (see below) |
