@@ -41,7 +41,7 @@ jobs:
       # go, just and uv. The build itself is `just docs-build`, the same
       # command a contributor runs, so the site CI publishes and the site a
       # contributor previews cannot drift.
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
 
       # --strict, so a broken internal link fails here rather than shipping as
       # a 404 on the published site.
