@@ -96,9 +96,10 @@ snapshot:
 
 changelog:
   # git-cliff owns the changelog (cliff.toml), and the release passes its output
-  # to --release-notes. Two generators reading the same history and disagreeing
-  # is worse than one.
-  disable: true
+  # to --release-notes, which replaces goreleaser's own generation. It must stay
+  # enabled: disable skips the whole changelog pipe, including the step that
+  # reads --release-notes, and the release is published with an empty body.
+  disable: false
 
 release:
   prerelease: auto

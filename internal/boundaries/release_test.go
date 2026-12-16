@@ -623,3 +623,24 @@ func TestEveryChartHasItsOwnArtifactHubMetadata(t *testing.T) {
 		seen[meta.RepositoryID] = chart
 	}
 }
+
+// TestGoreleaserReadsTheReleaseNotes guards the switch that published v0.5.0
+// and v0.6.0 with empty bodies. changelog.disable skips goreleaser's whole
+// changelog pipe, and that pipe is also what reads --release-notes, so the
+// git-cliff notes the release passes in are dropped without a word.
+func TestGoreleaserReadsTheReleaseNotes(t *testing.T) {
+	var cfg struct {
+		Changelog struct {
+			Disable *bool `json:"disable"`
+		} `json:"changelog"`
+	}
+	if err := yaml.Unmarshal([]byte(readRepoFile(t, ".goreleaser.yaml")), &cfg); err != nil {
+		t.Fatalf("parsing .goreleaser.yaml: %v", err)
+	}
+	if d := cfg.Changelog.Disable; d != nil && *d {
+		t.Error(".goreleaser.yaml sets changelog.disable: true, which drops the notes passed with --release-notes and publishes an empty release body")
+	}
+	if !strings.Contains(readRepoFile(t, "justfile"), "--release-notes") {
+		t.Error("the release no longer passes --release-notes, so goreleaser would generate a second changelog")
+	}
+}
