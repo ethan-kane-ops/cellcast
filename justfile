@@ -946,6 +946,115 @@ verify-agent:
     CELLCAST_LIVE=1 CELLCAST_FLEET="$work/fleet.json" \
         go test ./internal/hub/ -run TestLiveAgentFleet -v -count=1 -timeout 15m
 
+# Prove the agent grant lifecycle on two kind clusters (docs/agent-callers.md)
+verify-grants:
+    #!/usr/bin/env bash
+    # cc-hub stores the registry and issues the agent's and approver's
+    # tokens, with its issuer patched to its own address and discovery served
+    # anonymously, so the hub verifies both through the real OIDC path.
+    # cc-spoke is the cell. The hub's identity there holds a ceiling Role and
+    # neither escalate nor bind, so the spoke API server itself refuses any
+    # Role wider than that ceiling.
+    #
+    # Not part of `check`: it needs docker and waits out a real grant TTL.
+    set -euo pipefail
+    work=$(mktemp -d)
+    restore() {
+        for c in cc-hub cc-spoke; do kind delete cluster --name "$c" >/dev/null 2>&1 || true; done
+        rm -rf "$work"
+    }
+    trap restore EXIT
+
+    just build
+
+    kindconfig() {
+        printf 'kind: Cluster\napiVersion: kind.x-k8s.io/v1alpha4\n'
+        printf 'networking:\n  apiServerAddress: "127.0.0.1"\n  apiServerPort: %s\n' "$1"
+        if [ -n "${2:-}" ]; then
+            printf 'kubeadmConfigPatches:\n  - |\n    kind: ClusterConfiguration\n    apiServer:\n      extraArgs:\n'
+            printf '        - name: service-account-issuer\n          value: %s\n' "$2"
+            printf '        - name: service-account-jwks-uri\n          value: %s/openid/v1/jwks\n' "$2"
+        fi
+    }
+    cafile() {
+        kubectl config view --raw --minify -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d > "$1"
+    }
+
+    issuer=https://127.0.0.1:6471
+    kindconfig 6471 "$issuer" > "$work/hub.kind.yaml"
+    kindconfig 6472 > "$work/spoke.kind.yaml"
+    kind create cluster --name cc-hub --config "$work/hub.kind.yaml" --kubeconfig "$work/hub.kubeconfig" --wait 120s
+    kind create cluster --name cc-spoke --config "$work/spoke.kind.yaml" --kubeconfig "$work/spoke.kubeconfig" --wait 120s
+
+    export KUBECONFIG="$work/hub.kubeconfig"
+    kubectl create clusterrolebinding oidc-discovery \
+        --clusterrole=system:service-account-issuer-discovery --group=system:unauthenticated
+    kubectl apply -f config/crd/bases/
+    kubectl create ns cellcast-system
+    kubectl create ns agents
+    kubectl create ns approvers
+    kubectl -n agents create sa incident-bot
+    kubectl -n approvers create sa alice
+    kubectl -n agents create token incident-bot --audience cellcast --duration 1h > "$work/agent.jwt"
+    kubectl -n approvers create token alice --audience cellcast --duration 1h > "$work/approver.jwt"
+    cafile "$work/hub-ca.crt"
+
+    export KUBECONFIG="$work/spoke.kubeconfig"
+    kubectl create ns cellcast-system
+    kubectl create ns cellcast-grants
+    kubectl create ns payments
+    kubectl -n cellcast-system create sa cellcast-hub
+    # The ceiling: exactly what the policy can grant, plus managing the
+    # per-grant objects. No escalate, no bind.
+    kubectl -n payments apply -f - <<'EOF'
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata: {name: cellcast-hub-ceiling}
+    rules:
+      - {apiGroups: [""], resources: [pods, pods/log], verbs: [get, list, watch]}
+      - {apiGroups: [apps], resources: [deployments/scale], verbs: [patch]}
+      - {apiGroups: [rbac.authorization.k8s.io], resources: [roles, rolebindings], verbs: [get, create, delete]}
+    ---
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata: {name: cellcast-hub}
+    roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: cellcast-hub-ceiling}
+    subjects: [{kind: ServiceAccount, name: cellcast-hub, namespace: cellcast-system}]
+    EOF
+    kubectl -n cellcast-grants apply -f - <<'EOF'
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata: {name: cellcast-hub-accounts}
+    rules:
+      - {apiGroups: [""], resources: [serviceaccounts], verbs: [get, list, create, delete]}
+      - {apiGroups: [""], resources: [serviceaccounts/token], verbs: [create]}
+    ---
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata: {name: cellcast-hub}
+    roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: cellcast-hub-accounts}
+    subjects: [{kind: ServiceAccount, name: cellcast-hub, namespace: cellcast-system}]
+    EOF
+    for verb in escalate bind; do
+        if [ "$(kubectl auth can-i "$verb" roles -n payments --as=system:serviceaccount:cellcast-system:cellcast-hub)" = yes ]; then
+            echo "the hub identity can $verb; the fixture proves nothing" >&2
+            exit 1
+        fi
+    done
+    cafile "$work/spoke-ca.crt"
+    hubtoken=$(kubectl -n cellcast-system create token cellcast-hub --duration 1h)
+    kubectl config view --raw --minify > "$work/spoke-hub.kubeconfig"
+    KUBECONFIG="$work/spoke-hub.kubeconfig" kubectl config set-credentials hub --token="$hubtoken" >/dev/null
+    KUBECONFIG="$work/spoke-hub.kubeconfig" kubectl config set-context --current --user=hub >/dev/null
+
+    printf '{"issuer":"%s","hubKubeconfig":"%s","hubCA":"%s","agentToken":"%s","approverToken":"%s",' \
+        "$issuer" "$work/hub.kubeconfig" "$work/hub-ca.crt" "$work/agent.jwt" "$work/approver.jwt" > "$work/grants.json"
+    printf '"spokeKubeconfig":"%s","spokeEndpoint":"https://127.0.0.1:6472","spokeCA":"%s"}\n' \
+        "$work/spoke.kubeconfig" "$work/spoke-ca.crt" >> "$work/grants.json"
+
+    CELLCAST_LIVE=1 CELLCAST_GRANTS="$work/grants.json" \
+        go test ./internal/hub/ -run TestLiveGrants -v -count=1 -timeout 10m
+
 # Install both charts into a real cluster and check what they install stays up
 verify-chart:
     #!/usr/bin/env bash

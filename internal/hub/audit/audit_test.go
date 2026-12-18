@@ -172,6 +172,7 @@ func TestRecordHasNoFieldThatCouldHoldAToken(t *testing.T) {
 		"Strategy":       {"strategy", "a scoring strategy name", true},
 		"Confidence":     {"confidence", "a confidence level", true},
 		"Candidates":     {"candidates", "cell names, filter stages and utilisation", false},
+		"Grant":          {"grant", "a GrantDetail, whose own fields are classified in TestGrantDetailHasNoFieldThatCouldHoldAToken", false},
 		"Provider":       {"provider", "the trust provider named in the cell's spec", true},
 		"Env":            {"env", "the cell's env label, which selects the TTL bounds", true},
 		"Namespace":      {"namespace", "the scope the credential was issued against", true},
@@ -238,6 +239,10 @@ func filledRecord(t *testing.T) Record {
 			f.SetMapIndex(reflect.ValueOf("k"), reflect.ValueOf("v"))
 		case f.Kind() == reflect.Slice:
 			f.Set(reflect.MakeSlice(f.Type(), 1, 1))
+		case f.Type() == reflect.TypeOf(&GrantDetail{}):
+			// A group with nothing in it is dropped by slog, so one field
+			// is set for the key to be rendered.
+			f.Set(reflect.ValueOf(&GrantDetail{ID: "x"}))
 		default:
 			t.Fatalf("Record.%s is a %s, which filledRecord cannot fill; teach it", v.Type().Field(i).Name, f.Type())
 		}

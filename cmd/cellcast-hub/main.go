@@ -53,6 +53,7 @@ func newRootCmd() *cobra.Command {
 	authCfg := oidc.DefaultConfig()
 	telCfg := telemetry.DefaultConfig()
 	var issuerFlags, adminFlags []string
+	grantOpts := defaultGrantFlags()
 
 	cmd := &cobra.Command{
 		Use:   "cellcast-hub",
@@ -88,7 +89,7 @@ what a compromise of this process does and does not grant.`,
 			if err := telCfg.Validate(); err != nil {
 				return err
 			}
-			return run(cmd.Context(), cfg, mgrOpts, authCfg, telCfg)
+			return run(cmd.Context(), cfg, mgrOpts, authCfg, telCfg, grantOpts)
 		},
 	}
 
@@ -123,6 +124,7 @@ what a compromise of this process does and does not grant.`,
 	f.DurationVar(&authCfg.HTTPTimeout, "oidc-http-timeout", authCfg.HTTPTimeout, "timeout for issuer discovery and JWKS fetches")
 	f.StringVar(&authCfg.CAFile, "oidc-ca-file", authCfg.CAFile, "PEM bundle trusted when fetching issuer metadata, on top of the system roots (default: system roots)")
 	telCfg.AddFlags(f)
+	grantOpts.addFlags(f)
 
 	cmd.AddCommand(version.NewCommand())
 	return cmd
@@ -164,7 +166,7 @@ func issuerURLs(cfg oidc.Config) []string {
 	return out
 }
 
-func run(ctx context.Context, cfg hub.Config, mgrOpts hub.ManagerOptions, authCfg oidc.Config, telCfg telemetry.Config) error {
+func run(ctx context.Context, cfg hub.Config, mgrOpts hub.ManagerOptions, authCfg oidc.Config, telCfg telemetry.Config, grantOpts grantFlags) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -264,6 +266,14 @@ func run(ctx context.Context, cfg hub.Config, mgrOpts hub.ManagerOptions, authCf
 		hub.WithMetrics(hubMetrics),
 		hub.WithTracerProvider(tel.TracerProvider()),
 	}
+
+	// Agent grants reach cells through the same connector as a placement mint
+	// (docs/agent-callers.md).
+	grantServerOpts, err := grantOpts.build(mgr, cfg, connector.Connect, log)
+	if err != nil {
+		return err
+	}
+	serverOpts = append(serverOpts, grantServerOpts...)
 
 	if cfg.Peers != "" {
 		peers, err := hub.ResolvePeers(cfg.Peers)

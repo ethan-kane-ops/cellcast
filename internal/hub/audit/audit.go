@@ -136,6 +136,9 @@ type Record struct {
 	// placement record only: repeating the table on the mint record would
 	// double the volume of the trail and say nothing new.
 	Candidates []Candidate
+	// Grant is the agent grant this record concerns, nil on every placement,
+	// mint and registry record (docs/agent-callers.md).
+	Grant *GrantDetail
 
 	// Provider is the trust mechanism the credential was issued through, taken
 	// from the chosen cell's spec. Present on a mint record whenever the cell
@@ -261,6 +264,9 @@ func (r Record) attrs() []slog.Attr {
 	if len(r.Candidates) > 0 {
 		attrs = append(attrs, slog.Any("candidates", r.Candidates))
 	}
+	if r.Grant != nil {
+		attrs = append(attrs, r.Grant.attr())
+	}
 	attrs = appendNonEmpty(attrs,
 		"provider", r.Provider,
 		"env", r.Env,
@@ -298,7 +304,9 @@ func (r Record) attrs() []slog.Attr {
 //   - error is internal detail naming service accounts and namespaces inside
 //     the target cell, which is why the caller never sees it either. The
 //     request_id on the span leads back to it.
-var untraced = map[string]bool{"claims": true, "candidates": true, "token_sha256": true, "error": true}
+//   - grant carries the agent's own free text, which is untrusted and has no
+//     place in a backend more people read than the trail.
+var untraced = map[string]bool{"claims": true, "candidates": true, "grant": true, "token_sha256": true, "error": true}
 
 // TraceAttrs renders a record for a span: the trail's own rendering, less the
 // untraced fields.

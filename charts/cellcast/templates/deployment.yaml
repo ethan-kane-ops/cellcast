@@ -115,6 +115,21 @@ spec:
             {{- if .Values.hub.oidc.caConfigMap }}
             - --oidc-ca-file=/etc/cellcast/oidc-ca/{{ .Values.hub.oidc.caConfigMapKey }}
             {{- end }}
+            {{- with .Values.hub.grants }}
+            - --grant-rate-limit={{ .ratePerSecond }}
+            - --grant-burst={{ .burst }}
+            - --grant-reap-interval={{ .reapInterval }}
+            - --grant-retention={{ .retention }}
+            {{- if .slack.existingSecret }}
+            {{- if not .slack.channel }}
+            {{- fail "hub.grants.slack.existingSecret needs hub.grants.slack.channel" }}
+            {{- end }}
+            - --slack-signing-secret-file=/etc/cellcast/slack/signingSecret
+            - --slack-bot-token-file=/etc/cellcast/slack/botToken
+            - --slack-channel={{ .slack.channel }}
+            - --slack-api-url={{ .slack.apiURL }}
+            {{- end }}
+            {{- end }}
             {{- with .Values.observability.otlp }}
             {{- if .endpoint }}
             - --otlp-endpoint={{ .endpoint }}
@@ -183,23 +198,36 @@ spec:
             {{- toYaml . | nindent 12 }}
             {{- end }}
           {{- end }}
-          {{- if or .Values.hub.oidc.caConfigMap .Values.extraVolumeMounts }}
+          {{- if or .Values.hub.oidc.caConfigMap .Values.hub.grants.slack.existingSecret .Values.extraVolumeMounts }}
           volumeMounts:
             {{- if .Values.hub.oidc.caConfigMap }}
             - name: oidc-ca
               mountPath: /etc/cellcast/oidc-ca
               readOnly: true
             {{- end }}
+            {{- if .Values.hub.grants.slack.existingSecret }}
+            - name: slack
+              mountPath: /etc/cellcast/slack
+              readOnly: true
+            {{- end }}
             {{- with .Values.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
           {{- end }}
-      {{- if or .Values.hub.oidc.caConfigMap .Values.extraVolumes }}
+      {{- if or .Values.hub.oidc.caConfigMap .Values.hub.grants.slack.existingSecret .Values.extraVolumes }}
       volumes:
         {{- if .Values.hub.oidc.caConfigMap }}
         - name: oidc-ca
           configMap:
             name: {{ .Values.hub.oidc.caConfigMap }}
+        {{- end }}
+        {{- if .Values.hub.grants.slack.existingSecret }}
+        - name: slack
+          secret:
+            secretName: {{ .Values.hub.grants.slack.existingSecret }}
+            items:
+              - {key: signingSecret, path: signingSecret}
+              - {key: botToken, path: botToken}
         {{- end }}
         {{- with .Values.extraVolumes }}
         {{- toYaml . | nindent 8 }}

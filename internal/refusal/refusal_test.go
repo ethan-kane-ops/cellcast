@@ -1,6 +1,7 @@
 package refusal_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/ethan-kane-ops/cellcast/internal/refusal"
@@ -44,11 +45,30 @@ func TestOptimisationClassifiesEveryReason(t *testing.T) {
 
 		// An answer that could not be parsed is not an answer to act on.
 		refusal.Unknown: false,
+
+		// Agent grants (docs/agent-callers.md). A grant has no fallback
+		// stance, so every one of these is closed: each is either "not
+		// permitted" or "not in a state to issue", never "could not rank".
+		refusal.GrantNotPermitted:   false,
+		refusal.GrantForbiddenRule:  false,
+		refusal.GrantPendingLimit:   false,
+		refusal.GrantNotIssued:      false,
+		refusal.GrantNotFound:       false,
+		refusal.SelfApproval:        false,
+		refusal.NotAnApprover:       false,
+		refusal.GrantAlreadyDecided: false,
 	}
 
+	// The placement contract and the grant one, without counting the reasons
+	// they share twice.
 	all := refusal.All()
+	for _, r := range refusal.Grant() {
+		if !slices.Contains(all, r) {
+			all = append(all, r)
+		}
+	}
 	if len(all) != len(want) {
-		t.Fatalf("All() has %d reasons and the table classifies %d; classify the new one", len(all), len(want))
+		t.Fatalf("All() and Grant() have %d reasons and the table classifies %d; classify the new one", len(all), len(want))
 	}
 
 	for _, r := range all {
