@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 960 568" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="cellcast-architecture-title cellcast-architecture-desc" id="cellcast-architecture-root">
+<title id="cellcast-architecture-title">cellcast placement and credential path</title>
+<desc id="cellcast-architecture-desc">A CI pipeline trades its OIDC identity token for a cell choice and a short-lived scoped token minted by the cellcast hub, then deploys to that cell with only that token; spoke agents report capacity by heartbeat and nothing is stored.</desc>
+<defs>
+      <style>#cellcast-architecture-root { font-family: 'Archivo', 'Helvetica Neue', Arial, system-ui, sans-serif; color: #15181a; }
+      #cellcast-architecture-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#cellcast-architecture-root .diagram-container { overflow-x: visible; }
+}</style><marker id="cellcast-architecture-cellcast-architecture-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#484d4e"/></marker><marker id="cellcast-architecture-cellcast-architecture-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4a6b44"/></marker><marker id="cellcast-architecture-cellcast-architecture-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#3b5a78"/></marker></defs>
+<rect width="960" height="568" fill="#e9ecec"/>
+<rect x="40" y="120" width="192" height="340" rx="8" fill="#15181a" stroke="rgba(21,24,26,0.14)" stroke-width="0.8" fill-opacity="0.02"/>
+<rect x="52" y="124" width="64" height="12" rx="2" fill="#e9ecec"/>
+<text x="84.0" y="133" fill="#646a6a" font-size="7" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle" letter-spacing="0.14em">CI RUNNER</text>
+<rect x="288" y="120" width="408" height="340" rx="8" fill="#15181a" stroke="rgba(21,24,26,0.14)" stroke-width="0.8" fill-opacity="0.02"/>
+<rect x="300" y="124" width="74" height="12" rx="2" fill="#e9ecec"/>
+<text x="337.0" y="133" fill="#646a6a" font-size="7" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle" letter-spacing="0.14em">HUB CLUSTER</text>
+<rect x="744" y="120" width="176" height="340" rx="8" fill="#15181a" stroke="rgba(21,24,26,0.14)" stroke-width="0.8" fill-opacity="0.02"/>
+<rect x="756" y="124" width="74" height="12" rx="2" fill="#e9ecec"/>
+<text x="793.0" y="133" fill="#646a6a" font-size="7" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle" letter-spacing="0.14em">SPOKE CELLS</text>
+<path d="M 216,189 H 320" fill="none" stroke="#484d4e" stroke-width="1.2" marker-end="url(#cellcast-architecture-cellcast-architecture-arrow)"/>
+<rect x="240.5" y="169" width="55" height="12" rx="2" fill="#e9ecec"/>
+<text x="268" y="178" fill="#646a6a" font-size="8" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle" letter-spacing="0.06em">OIDC JWT</text>
+<path d="M 320,211 H 216" fill="none" stroke="#484d4e" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#cellcast-architecture-cellcast-architecture-arrow)"/>
+<rect x="229.5" y="217" width="77" height="12" rx="2" fill="#e9ecec"/>
+<text x="268" y="226" fill="#646a6a" font-size="8" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle" letter-spacing="0.06em">CELL + TOKEN</text>
+<path d="M 400,168 V 88" fill="none" stroke="#3b5a78" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#cellcast-architecture-cellcast-architecture-arrow-link)"/>
+<rect x="411.5" y="98" width="33" height="12" rx="2" fill="#e9ecec"/>
+<text x="428" y="107" fill="#3b5a78" font-size="8" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle" letter-spacing="0.06em">JWKS</text>
+<path d="M 480,200 H 520" fill="none" stroke="#484d4e" stroke-width="1.2" marker-end="url(#cellcast-architecture-cellcast-architecture-arrow)"/>
+<path d="M 592,232 V 288" fill="none" stroke="#484d4e" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#cellcast-architecture-cellcast-architecture-arrow)"/>
+<rect x="606.0" y="254" width="44" height="12" rx="2" fill="#e9ecec"/>
+<text x="628" y="263" fill="#646a6a" font-size="8" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle" letter-spacing="0.06em">RECORD</text>
+<path d="M 400,232 V 384" fill="none" stroke="#484d4e" stroke-width="1.2" marker-end="url(#cellcast-architecture-cellcast-architecture-arrow)"/>
+<rect x="411.5" y="302" width="33" height="12" rx="2" fill="#e9ecec"/>
+<text x="428" y="311" fill="#646a6a" font-size="8" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle" letter-spacing="0.06em">READ</text>
+<path d="M 760,196 H 720 Q 712,196 712,204 V 390 Q 712,398 704,398 H 664" fill="none" stroke="#484d4e" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#cellcast-architecture-cellcast-architecture-arrow)"/>
+<path d="M 760,304 H 736 Q 728,304 728,312 V 404 Q 728,412 720,412 H 664" fill="none" stroke="#484d4e" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#cellcast-architecture-cellcast-architecture-arrow)"/>
+<path d="M 760,426 H 664" fill="none" stroke="#484d4e" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#cellcast-architecture-cellcast-architecture-arrow)"/>
+<rect x="681.5" y="432" width="61" height="12" rx="2" fill="#e9ecec"/>
+<text x="712" y="441" fill="#646a6a" font-size="8" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle" letter-spacing="0.06em">HEARTBEAT</text>
+<path d="M 200,232 V 472 Q 200,480 208,480 H 824 Q 832,480 832,472 V 440" fill="none" stroke="#4a6b44" stroke-width="1.6" marker-end="url(#cellcast-architecture-cellcast-architecture-arrow-accent)"/>
+<rect x="475.0" y="486" width="82" height="12" rx="2" fill="#e9ecec"/>
+<text x="516" y="495" fill="#4a6b44" font-size="8" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle" letter-spacing="0.06em">KUBECTL APPLY</text>
+<rect x="320" y="32" width="160" height="56" rx="6" fill="#e9ecec"/>
+<rect x="320" y="32" width="160" height="56" rx="6" fill="#15181a" stroke="rgba(21,24,26,0.3)" stroke-width="1" fill-opacity="0.03"/>
+<rect x="328" y="38" width="28" height="12" rx="2" fill="none" stroke="#484d4e" stroke-opacity="0.5" stroke-width="0.8"/>
+<text x="342.0" y="47" fill="#484d4e" font-size="7" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle" letter-spacing="0.08em">IDP</text>
+<text x="400.0" y="64.0" fill="#15181a" font-size="12" font-weight="600" font-family="'Archivo', 'Helvetica Neue', Arial, system-ui, sans-serif" text-anchor="middle">OIDC issuer</text>
+<text x="400.0" y="78.0" fill="#484d4e" font-size="9" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle">CI platform JWKS</text>
+<rect x="56" y="168" width="160" height="64" rx="6" fill="#e9ecec"/>
+<rect x="56" y="168" width="160" height="64" rx="6" fill="#15181a" stroke="#646a6a" stroke-width="1" fill-opacity="0.06"/>
+<rect x="64" y="174" width="28" height="12" rx="2" fill="none" stroke="#484d4e" stroke-opacity="0.5" stroke-width="0.8"/>
+<text x="78.0" y="183" fill="#484d4e" font-size="7" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle" letter-spacing="0.08em">CI</text>
+<text x="136.0" y="204.0" fill="#15181a" font-size="12" font-weight="600" font-family="'Archivo', 'Helvetica Neue', Arial, system-ui, sans-serif" text-anchor="middle">Deploy pipeline</text>
+<text x="136.0" y="218.0" fill="#484d4e" font-size="9" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle">cellcast place --ttl 15m</text>
+<rect x="320" y="168" width="160" height="64" rx="6" fill="#e9ecec"/>
+<rect x="320" y="168" width="160" height="64" rx="6" fill="#f4f7f7" stroke="#15181a" stroke-width="1"/>
+<rect x="328" y="174" width="28" height="12" rx="2" fill="none" stroke="#484d4e" stroke-opacity="0.5" stroke-width="0.8"/>
+<text x="342.0" y="183" fill="#484d4e" font-size="7" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle" letter-spacing="0.08em">API</text>
+<text x="400.0" y="204.0" fill="#15181a" font-size="12" font-weight="600" font-family="'Archivo', 'Helvetica Neue', Arial, system-ui, sans-serif" text-anchor="middle">Placement API</text>
+<text x="400.0" y="218.0" fill="#484d4e" font-size="9" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle">authn · policy · score</text>
+<rect x="520" y="168" width="144" height="64" rx="6" fill="#e9ecec"/>
+<rect x="520" y="168" width="144" height="64" rx="6" fill="#4a6b44" stroke="#4a6b44" stroke-width="1" fill-opacity="0.10"/>
+<rect x="528" y="174" width="31" height="12" rx="2" fill="none" stroke="#4a6b44" stroke-opacity="0.5" stroke-width="0.8"/>
+<text x="543.5" y="183" fill="#4a6b44" font-size="7" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle" letter-spacing="0.08em">MINT</text>
+<text x="592.0" y="204.0" fill="#15181a" font-size="12" font-weight="600" font-family="'Archivo', 'Helvetica Neue', Arial, system-ui, sans-serif" text-anchor="middle">Token mint</text>
+<text x="592.0" y="218.0" fill="#484d4e" font-size="9" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle">TokenRequest, 15m</text>
+<rect x="520" y="288" width="144" height="56" rx="6" fill="#e9ecec"/>
+<rect x="520" y="288" width="144" height="56" rx="6" fill="#15181a" stroke="#484d4e" stroke-width="1" fill-opacity="0.05"/>
+<rect x="528" y="294" width="28" height="12" rx="2" fill="none" stroke="#484d4e" stroke-opacity="0.5" stroke-width="0.8"/>
+<text x="542.0" y="303" fill="#484d4e" font-size="7" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle" letter-spacing="0.08em">LOG</text>
+<text x="592.0" y="320.0" fill="#15181a" font-size="12" font-weight="600" font-family="'Archivo', 'Helvetica Neue', Arial, system-ui, sans-serif" text-anchor="middle">Audit trail</text>
+<text x="592.0" y="334.0" fill="#484d4e" font-size="9" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle">who · where · ttl</text>
+<rect x="320" y="384" width="344" height="56" rx="6" fill="#e9ecec"/>
+<rect x="320" y="384" width="344" height="56" rx="6" fill="#15181a" stroke="#484d4e" stroke-width="1" fill-opacity="0.05"/>
+<rect x="328" y="390" width="28" height="12" rx="2" fill="none" stroke="#484d4e" stroke-opacity="0.5" stroke-width="0.8"/>
+<text x="342.0" y="399" fill="#484d4e" font-size="7" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle" letter-spacing="0.08em">CRD</text>
+<text x="492.0" y="416.0" fill="#15181a" font-size="12" font-weight="600" font-family="'Archivo', 'Helvetica Neue', Arial, system-ui, sans-serif" text-anchor="middle">Cluster registry</text>
+<text x="492.0" y="430.0" fill="#484d4e" font-size="9" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle">Cluster · PlacementPolicy · TrustConfig</text>
+<rect x="760" y="168" width="144" height="56" rx="6" fill="#e9ecec"/>
+<rect x="760" y="168" width="144" height="56" rx="6" fill="#f4f7f7" stroke="#15181a" stroke-width="1"/>
+<rect x="768" y="174" width="31" height="12" rx="2" fill="none" stroke="#484d4e" stroke-opacity="0.5" stroke-width="0.8"/>
+<text x="783.5" y="183" fill="#484d4e" font-size="7" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle" letter-spacing="0.08em">CELL</text>
+<text x="832.0" y="200.0" fill="#15181a" font-size="12" font-weight="600" font-family="'Archivo', 'Helvetica Neue', Arial, system-ui, sans-serif" text-anchor="middle">prod-use1</text>
+<text x="832.0" y="214.0" fill="#484d4e" font-size="9" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle">cellcast-agent</text>
+<rect x="760" y="276" width="144" height="56" rx="6" fill="#e9ecec"/>
+<rect x="760" y="276" width="144" height="56" rx="6" fill="#f4f7f7" stroke="#15181a" stroke-width="1"/>
+<rect x="768" y="282" width="31" height="12" rx="2" fill="none" stroke="#484d4e" stroke-opacity="0.5" stroke-width="0.8"/>
+<text x="783.5" y="291" fill="#484d4e" font-size="7" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle" letter-spacing="0.08em">CELL</text>
+<text x="832.0" y="308.0" fill="#15181a" font-size="12" font-weight="600" font-family="'Archivo', 'Helvetica Neue', Arial, system-ui, sans-serif" text-anchor="middle">staging-euw1</text>
+<text x="832.0" y="322.0" fill="#484d4e" font-size="9" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle">cellcast-agent</text>
+<rect x="760" y="384" width="144" height="56" rx="6" fill="#e9ecec"/>
+<rect x="760" y="384" width="144" height="56" rx="6" fill="#f4f7f7" stroke="#15181a" stroke-width="1"/>
+<rect x="768" y="390" width="31" height="12" rx="2" fill="none" stroke="#484d4e" stroke-opacity="0.5" stroke-width="0.8"/>
+<text x="783.5" y="399" fill="#484d4e" font-size="7" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle" letter-spacing="0.08em">CELL</text>
+<text x="832.0" y="416.0" fill="#15181a" font-size="12" font-weight="600" font-family="'Archivo', 'Helvetica Neue', Arial, system-ui, sans-serif" text-anchor="middle">prod-euw1</text>
+<text x="832.0" y="430.0" fill="#484d4e" font-size="9" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" text-anchor="middle">cellcast-agent · placed</text>
+<text x="56" y="300" fill="#484d4e" font-size="14" font-style="italic" font-family="'Archivo', 'Helvetica Neue', Arial, system-ui, sans-serif">Nothing is stored.</text>
+<text x="56" y="318" fill="#484d4e" font-size="14" font-style="italic" font-family="'Archivo', 'Helvetica Neue', Arial, system-ui, sans-serif">The token expires</text>
+<text x="56" y="336" fill="#484d4e" font-size="14" font-style="italic" font-family="'Archivo', 'Helvetica Neue', Arial, system-ui, sans-serif">before the build log</text>
+<text x="56" y="354" fill="#484d4e" font-size="14" font-style="italic" font-family="'Archivo', 'Helvetica Neue', Arial, system-ui, sans-serif">finishes uploading.</text>
+<line x1="40" y1="516" x2="920" y2="516" stroke="rgba(21,24,26,0.12)" stroke-width="0.8"/>
+<text x="40" y="536" fill="#484d4e" font-size="8" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace" letter-spacing="0.14em">LEGEND</text>
+<path d="M 96,532 H 124" fill="none" stroke="#4a6b44" stroke-width="1.6" marker-end="url(#cellcast-architecture-cellcast-architecture-arrow-accent)"/>
+<text x="132" y="535" fill="#484d4e" font-size="9" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace">deploy, token only</text>
+<path d="M 272,532 H 300" fill="none" stroke="#484d4e" stroke-width="1.2" marker-end="url(#cellcast-architecture-cellcast-architecture-arrow)"/>
+<text x="308" y="535" fill="#484d4e" font-size="9" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace">request</text>
+<path d="M 388,532 H 416" fill="none" stroke="#484d4e" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#cellcast-architecture-cellcast-architecture-arrow)"/>
+<text x="424" y="535" fill="#484d4e" font-size="9" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace">async or response</text>
+<path d="M 556,532 H 584" fill="none" stroke="#3b5a78" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#cellcast-architecture-cellcast-architecture-arrow-link)"/>
+<text x="592" y="535" fill="#484d4e" font-size="9" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace">external call</text>
+<rect x="700" y="526" width="20" height="12" rx="3" fill="#4a6b44" stroke="#4a6b44" fill-opacity="0.10"/>
+<text x="728" y="535" fill="#484d4e" font-size="9" font-family="'IBM Plex Mono', ui-monospace, Menlo, monospace">the only component that can mint</text>
+</svg>

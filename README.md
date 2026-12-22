@@ -30,6 +30,11 @@ No secret was configured and none was stored. The pipeline authenticated with th
 platform already issues, and the credential it received expires before the build log finishes
 uploading.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.svg">
+  <img alt="A CI pipeline trades its OIDC token for a cell choice and a 15 minute token minted by the hub, then deploys to the placed cell with only that token." src="docs/assets/architecture.svg">
+</picture>
+
 > **Read the [threat model](docs/threat-model.md) before deploying this.** cellcast mints cluster
 > credentials. The security argument, its limits, and the risks accepted are written down rather
 > than implied.
